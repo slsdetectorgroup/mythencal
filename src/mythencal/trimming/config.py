@@ -7,8 +7,6 @@
     highvoltage = 200
     vicin = 1500
 
-    maxthr = 900             # the threshold scan goes from minthr of the gain mode
-    thrstep = -5             # to maxthr in steps of thrstep
     nsigma = 3               # target threshold: median + nsigma rms
     nsigma_vtrim = 3         # vtrim: median - nsigma_vtrim rms
 
@@ -27,7 +25,7 @@
     [[gains]]                # one block per gain mode to trim
     gain = "defaultGain"
     settings = "standard"
-    minthr = 1400
+    threshold_scan = [1400, 900, -5]      # start, stop, step
 
 Each gain mode has a run file of its own,
 <fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5.
@@ -48,10 +46,15 @@ GAINS = ("defaultGain", "highestGain", "lowGain", "superHighGain", "lowestGain")
 SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}   # of slsdet.detectorSettings
 SETTINGS = tuple(SETTINGS_NAME)
 
-REQUIRED = ("energy", "exptime", "findex", "fpath", "maxthr", "thrstep", "steps", "gains")
+REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
 DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, nph=None, chanmask={},
                 analyze_only=False, force=False, write_raw=False, plot=True)
-GAIN_KEYS = ("gain", "settings", "minthr")
+GAIN_KEYS = ("gain", "settings", "threshold_scan")
+OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")       # the range of the threshold scan, before it was one key
+
+
+OLD_SCAN = ("the range of the threshold scan is now one key of each [[gains]] block,"
+            " threshold_scan = [start, stop, step], in place of minthr, maxthr and thrstep")
 
 
 class ConfigError(ValueError):
@@ -67,6 +70,8 @@ def _number(cfg, key, kind=(int, float)):
 def check_config(raw, source="configuration"):
     """Validated copy of the dict read from the file, with the defaults filled in."""
     known = set(REQUIRED) | set(DEFAULTS)
+    if set(raw) & set(OLD_SCAN_KEYS):
+        raise ConfigError(f"{source}: {OLD_SCAN} (found {sorted(set(raw) & set(OLD_SCAN_KEYS))})")
     unknown = sorted(set(raw) - known)
     if unknown:
         raise ConfigError(f"{source}: unknown key(s) {unknown}; the keys are {sorted(known)}")
@@ -77,10 +82,8 @@ def check_config(raw, source="configuration"):
 
     for key in ("energy", "exptime", "nsigma", "nsigma_vtrim"):
         _number(cfg, key)
-    for key in ("findex", "maxthr", "thrstep", "highvoltage", "vicin"):
+    for key in ("findex", "highvoltage", "vicin"):
         _number(cfg, key, int)
-    if cfg["thrstep"] == 0:
-        raise ConfigError("thrstep must not be 0")
     for key in ("analyze_only", "force", "write_raw", "plot"):
         if not isinstance(cfg[key], bool):
             raise ConfigError(f"{key} must be true or false, got {cfg[key]!r}")
@@ -134,17 +137,26 @@ def check_config(raw, source="configuration"):
         raise ConfigError("give at least one [[gains]] block")
     seen = set()
     for g in gains:
+        if isinstance(g, dict) and set(g) & set(OLD_SCAN_KEYS):
+            raise ConfigError(f"{source}: {OLD_SCAN} (found {sorted(set(g) & set(OLD_SCAN_KEYS))})")
         if not isinstance(g, dict) or sorted(g) != sorted(GAIN_KEYS):
             raise ConfigError(f"a [[gains]] block has the keys {list(GAIN_KEYS)}, got {g!r}")
         if g["gain"] not in GAINS:
             raise ConfigError(f"unknown gain '{g['gain']}'; the gains are {list(GAINS)}")
         if g["settings"] not in SETTINGS:
             raise ConfigError(f"unknown settings '{g['settings']}'; the settings are {list(SETTINGS)}")
-        if isinstance(g["minthr"], bool) or not isinstance(g["minthr"], int):
-            raise ConfigError(f"minthr of {g['gain']} must be a whole number")
-        if (cfg["maxthr"] - g["minthr"]) * cfg["thrstep"] <= 0:
-            raise ConfigError(f"{g['gain']}: a scan from minthr {g['minthr']} to maxthr {cfg['maxthr']}"
-                              f" needs the other sign of thrstep ({cfg['thrstep']})")
+        scan = g["threshold_scan"]
+        if (not isinstance(scan, list) or len(scan) != 3
+                or any(isinstance(v, bool) or not isinstance(v, int) for v in scan)):
+            raise ConfigError(f"threshold_scan of {g['gain']} must be three whole numbers"
+                              f" [start, stop, step], got {scan!r}")
+        start, stop, step = scan
+        if step == 0:
+            raise ConfigError(f"{g['gain']}: the step of threshold_scan must not be 0")
+        if (stop - start) * step <= 0:
+            raise ConfigError(f"{g['gain']}: a threshold_scan from {start} to {stop}"
+                              f" needs the other sign of step ({step})")
+        g["threshold_scan"] = tuple(scan)
         if (g["gain"], g["settings"]) in seen:
             raise ConfigError(f"gain {g['gain']} with settings {g['settings']} is given twice")
         seen.add((g["gain"], g["settings"]))

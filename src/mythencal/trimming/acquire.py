@@ -306,8 +306,8 @@ def trim_config(det, rx, cfg, gain):
                       trimconfig.SETTINGS_NAME[gain["settings"]], cfg["write_raw"])
         det.set_file(name, cfg["findex"], f"{folder}/")
         det.set_counters([0, 1, 2])
-        print("starting trimming", folder, name, gain["minthr"], cfg["maxthr"], cfg["thrstep"])
-        run = new_run(det, name, gain["minthr"], cfg["maxthr"], cfg["thrstep"], nph, cfg["nsigma"], chanmask,
+        print("starting trimming", folder, name, *gain["threshold_scan"])
+        run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
                       nsigma_vtrim=cfg["nsigma_vtrim"])
     else:

@@ -10,9 +10,6 @@ fpath = "/mnt/ssd/mythen"
 highvoltage = 200
 vicin = 1500
 
-# Threshold scan: from minthr of the gain mode down to maxthr
-maxthr = 900
-thrstep = -5
 nsigma = 3               # target threshold: median + nsigma rms
 
 # Expected plateau counts for the noise cut of the S-curve fit. Left out, the
@@ -42,18 +39,18 @@ steps = [
 # 0 = [[512, 578], [630, 680], [768, 896], [1152, 1280]]
 # 2 = [[256, 384]]
 
-# One block per gain mode to trim.
+# One block per gain mode to trim, with the range of its threshold scan.
 [[gains]]
 gain = "defaultGain"
 settings = "standard"
-minthr = 1400
+threshold_scan = [1400, 900, -5]      # start, stop, step
 
 # [[gains]]
 # gain = "highestGain"
 # settings = "highgain"
-# minthr = 2400
+# threshold_scan = [2400, 900, -5]
 
 # [[gains]]
 # gain = "lowGain"
 # settings = "standard"
-# minthr = 1800
+# threshold_scan = [1800, 900, -5]

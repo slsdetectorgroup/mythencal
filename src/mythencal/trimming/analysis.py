@@ -396,7 +396,7 @@ def continue_run(cfg, gain):
     old=run.config
     recorded=dict(exptime=cfg["exptime"], highvoltage=cfg["highvoltage"], vicin=cfg["vicin"],
                   settings=trimconfig.SETTINGS_NAME[gain["settings"]],
-                  threshold_scan=(gain["minthr"], cfg["maxthr"], cfg["thrstep"]))
+                  threshold_scan=gain["threshold_scan"])
     differ=[f"{key} is {value} in the configuration, the run was taken with {old[key]}"
             for key, value in recorded.items() if old[key]!=value]
     if differ:

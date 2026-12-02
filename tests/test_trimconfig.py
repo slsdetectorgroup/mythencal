@@ -18,8 +18,6 @@ energy = 8000
 exptime = 0.1
 findex = 5
 fpath = "{fpath}"
-maxthr = 900
-thrstep = -5
 plot = false
 {extra}
 steps = {steps}
@@ -27,7 +25,7 @@ steps = {steps}
 [[gains]]
 gain = "defaultGain"
 settings = "standard"
-minthr = 1400
+threshold_scan = [1400, 900, -5]
 '''
 NAME = "standard_defaultGain_8000eV_200V_100ms"
 
@@ -84,8 +82,8 @@ def test_load_config(tmp_path):
 def test_the_example_configuration_is_valid():
     cfg = trimconfig.load_config(files("mythencal.trimming") / "example.toml")
     assert cfg["steps"] == list(STEPS) and cfg["nph"] is None and cfg["chanmask"] == {}
-    assert [g["gain"] for g in cfg["gains"]] == ["defaultGain"] and cfg["gains"][0]["minthr"] == 1400
-    assert (cfg["exptime"], cfg["findex"], cfg["maxthr"], cfg["thrstep"], cfg["nsigma"]) == (0.1, 103, 900, -5, 3)
+    assert [g["gain"] for g in cfg["gains"]] == ["defaultGain"] and cfg["gains"][0]["threshold_scan"] == (1400, 900, -5)
+    assert (cfg["exptime"], cfg["findex"], cfg["nsigma"]) == (0.1, 103, 3)
 
 
 @pytest.mark.parametrize("change, message", [
@@ -95,13 +93,17 @@ def test_the_example_configuration_is_valid():
     (("steps = ['threshold']", "steps = []"), "at least one"),
     (('gain = "defaultGain"', 'gain = "mediumGain"'), "unknown gain"),
     (('settings = "standard"', 'settings = "std"'), "unknown settings"),
-    (("thrstep = -5", "thrstep = 5"), "other sign of thrstep"),
+    (("900, -5]", "900, 5]"), "other sign of step"),
+    (("900, -5]", "900, 0]"), "must not be 0"),
+    (("[1400, 900, -5]", "[1400, 900]"), "three whole numbers"),
+    (("energy = 8000", "energy = 8000\nmaxthr = 900"), "now one key of each"),
     (("nsigma = 3", 'nsigma = "three"'), "must be a number"),
     (("nsigma = 3", 'nph = ["many"]'), "nph entries"),
     (("plot = false", "plot = 1"), "true or false"),
-    (("minthr = 1400", "minthr = 1400\nmaxthr = 3"), "has the keys"),
-    (("minthr = 1400", "minthr = 1400\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
-    (("minthr = 1400", "minthr = 1400\n[chanmask]\nfirst = [1]"), "not a module number"),
+    (("-5]", "-5]\nminthr = 1400"), "now one key of each"),
+    (("-5]", "-5]\nspeed = 3"), "has the keys"),
+    (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
+    (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
     (("energy = 8000", "energy = 8000 = 1"), "trim.toml"),
 ])
 def test_mistakes_are_reported(tmp_path, change, message):
@@ -163,7 +165,7 @@ def test_changed_settings_when_continuing(tmp_path, det, capsys):
     f.write_text(f.read_text().replace("exptime = 0.1", "exptime = 0.1\nvicin = 1400"))
     with pytest.raises(SystemExit, match="vicin is 1400 in the configuration, the run was taken with 1500"):
         cli.trim(str(f))
-    f.write_text(f.read_text().replace("maxthr = 900", "maxthr = 950").replace("vicin = 1400", ""))
+    f.write_text(f.read_text().replace("[1400, 900, -5]", "[1400, 950, -5]").replace("vicin = 1400", ""))
     with pytest.raises(SystemExit, match="threshold_scan is"):
         cli.trim(str(f))
     assert len(det) == 3 and all(d.counters == [0] for d in det)       # the detector is put back all the same
@@ -189,7 +191,7 @@ def test_changed_settings_when_continuing(tmp_path, det, capsys):
 
 
 def test_two_gain_modes(tmp_path, det):
-    tail = '\n[[gains]]\ngain = "highestGain"\nsettings = "highgain"\nminthr = 1400\n'
+    tail = '\n[[gains]]\ngain = "highestGain"\nsettings = "highgain"\nthreshold_scan = [1400, 900, -5]\n'
     runs = quiet(cli.trim, str(write(tmp_path, steps=["threshold"], tail=tail)))
     assert [r.path.parent.name for r in runs] == ["defaultGain", "highestGain"]
     assert runs[1].path.parent.parent.name == "highgain"
