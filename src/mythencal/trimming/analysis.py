@@ -436,43 +436,75 @@ def analyze_config(cfg, gain):
 
 
 # ------------------------------------------------------------------ plots
+def _title(run, step, what, fig, suptitle=True):
+    """Title of a figure and its window: the step with its number and what
+    is shown, and for the figure the run on a second line. Returns it."""
+    cfg = run.config
+    number = "Steps 1 and 5" if step == "dispersion" else f"Step {STEPS.index(step) + 1} of {len(STEPS)}, {step}"
+    title = f"{number}: {what}\n{cfg['name']}  index {cfg['findex']}"
+    if fig is not None:
+        if suptitle:
+            fig.suptitle(title, fontsize=10)
+        if fig.canvas.manager is not None:
+            fig.canvas.manager.set_window_title(f"{number}: {what}")
+    return title
+
+
 def plot_step(run, step):
     """Figures of one step; returns the scan viewers, which must be kept
     alive for the figures to stay interactive."""
     import matplotlib.pyplot as plt
     from .. import plot_scan as psc
 
+    vth_name = f"vth{run.config['counter'] + 1}"
+    scans = {"threshold": ("threshold scan with trimbits 0", f"Threshold ({vth_name}, DAC)"),
+             "vtrim": ("vtrim scan with trimbits 63 at the target threshold", "Vtrim (DAC)"),
+             "trimbits": ("trimbit scan at the target threshold and vtrim", "Trimbit"),
+             "verify": ("threshold scan with the trimbits loaded", f"Threshold ({vth_name}, DAC)")}
     viewers = []
     if run.has_scan(step):
+        what, ylabel = scans[step]
         values, data, valid = run.read_scan(step)
         sstep = values[1] - values[0]
-        viewer = psc.plot_thrscan(np.concatenate(data, axis=1), values[0], values[-1], sstep)
+        viewer = psc.plot_thrscan(np.concatenate(data, axis=1), values[0], values[-1], sstep, ylabel=ylabel,
+                                  title=_title(run, step, what, None))
+        _title(run, step, what, viewer.fig, suptitle=False)
         if run.has(step, "fit"):
-            viewer.set_fit(np.concatenate(run.read(step, "fit")), fsc.evaluate)
+            masked = np.zeros(data.shape[::2], dtype=bool)            # (nmod, nchan)
+            for imod, channels in enumerate(run.chanmask):
+                masked[imod, channels] = True
+            viewer.set_fit(np.concatenate(run.read(step, "fit")), fsc.evaluate, masked=masked.ravel())
         viewers.append(viewer)
     if step == "threshold" and run.has(step, "counts"):
-        fig, ax = plt.subplots()
+        fig, ax = plt.subplots(constrained_layout=True)
         ax.plot(np.concatenate(run.read(step, "counts")))
         ax.set_xlabel("Channel")
         ax.set_ylabel("Target counts")
+        _title(run, step, "target counts per channel (model at the target threshold)", fig)
         fig.show()
     if step == "trimbits" and run.has(step, "trimbits"):
         trimbits = run.read(step, "trimbits")
-        fig, ax = plt.subplots()
+        fig, ax = plt.subplots(constrained_layout=True)
         ax.plot(np.concatenate(trimbits))
         ax.set_xlabel("Channel")
         ax.set_ylabel("Trimbit")
+        _title(run, step, "trimbit chosen for every channel", fig)
         fig.show()
-        fig1, ax1 = plt.subplots()
+        fig1, ax1 = plt.subplots(constrained_layout=True)
         for imod in range(len(trimbits)):
             psc.plot_histogram(ax1, psc.histogram(trimbits[imod], 0, 64, 1), color=f"C{imod % 10}",
                                label=f"module {imod}")
         ax1.set_xlabel("Trimbit")
         ax1.set_ylabel("Channels")
-        ax1.legend()
+        ax1.legend(fontsize=7, ncol=max(1, len(trimbits) // 8), title="trimbits per module")
+        _title(run, step, "distribution of the trimbits per module", fig1)
         fig1.show()
     if step == "verify" and run.has(step, "fit") and run.has("threshold", "fit"):
         fig2, ax2 = psc.plot_threshold_dispersion(run.read("threshold", "fit")["flex"],
-                                                  run.read("verify", "fit")["flex"])
+                                                  run.read("verify", "fit")["flex"],
+                                                  labels=("before (step 1)", "after (step 5)"))
+        ax2.set_title("")
+        fig2.set_layout_engine("constrained")
+        _title(run, "dispersion", "fitted threshold of all channels before and after trimming", fig2)
         fig2.show()
     return viewers

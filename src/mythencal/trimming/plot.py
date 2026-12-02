@@ -86,7 +86,7 @@ def plot_threshold_per_channel(ax, before, after, vth, modules):
     module_lines(ax, modules)
     ax.set_xlabel("Channel")
     ax.set_ylabel("Fitted threshold (DAC)")
-    ax.set_title("Threshold per channel")
+    ax.set_title("Threshold per channel: before (step 1) and after trimming (step 5)")
     if sets:
         ax.legend(markerscale=8, loc="lower left", ncol=3)
 
@@ -110,7 +110,7 @@ def plot(before, after, vth, trimbits, serials, title, modules):
     ax.set_xticks(mods, names, fontsize=8)
     ax.set_xlabel("Module / serial number")
     ax.set_ylabel("Threshold spread (DAC, half 16-84% range)")
-    ax.set_title("Threshold spread per module")
+    ax.set_title("Threshold spread per module: before (step 1) and after (step 5)")
     if sets:
         ax.legend()
 
@@ -122,7 +122,7 @@ def plot(before, after, vth, trimbits, serials, title, modules):
     ax.set_ylim(-1, 64)
     ax.set_xlabel("Channel")
     ax.set_ylabel("Trimbit")
-    ax.set_title("Trimbits per channel")
+    ax.set_title("Trimbit per channel (step 3)")
 
     ax = axes[1, 1]
     have = [imod for imod in modules if trimbits[imod] is not None]
@@ -134,9 +134,10 @@ def plot(before, after, vth, trimbits, serials, title, modules):
         ax.legend(title="Module", fontsize=7, ncol=2)
     ax.set_xlabel("Trimbit")
     ax.set_ylabel("Channels")
-    ax.set_title("Trimbit distribution")
+    ax.set_title("Trimbit distribution (step 3)")
 
-    fig.suptitle(title)
+    fig.suptitle(f"Trimming overview: {title}")
+    fig.canvas.manager.set_window_title("Trimming overview")
     return fig
 
 
@@ -183,8 +184,9 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
     if first is not None:
         first.set_ylim(top=first.get_ylim()[1] * 1.3)    # room for the legends
 
-    fig.suptitle(f"{title}\nThreshold dispersion per module (legend: median and half 16-84% range, DAC;"
-                 " black line: target threshold)", fontsize=10)
+    fig.suptitle(f"Threshold dispersion per module, before (step 1) and after trimming (step 5): {title}\n"
+                 "legend: median and half 16-84% range, DAC; black line: target threshold", fontsize=10)
+    fig.canvas.manager.set_window_title("Threshold dispersion per module")
     return fig
 
 

@@ -261,7 +261,7 @@ def test_fit_curve_in_channel_panel(data):
     np.testing.assert_array_equal(counts, model(thr, params[5]))
     assert v._readout.get_text().endswith("fit: flex 1050.0, noise 30.0")
     v.select(channel=6, draw=False)
-    assert len(v._line_fit.get_xdata()) == 0 and v._readout.get_text().endswith("no fit")
+    assert len(v._line_fit.get_xdata()) == 0 and v._readout.get_text().endswith(f"no fit ({NCOL - 1} of {NCOL} channels without fit)")
     v.set_fit(params, model, label=lambda p: f"mu={p['flex']:.0f}")
     v.select(channel=5, draw=False)
     assert v._readout.get_text().endswith("mu=1050")
@@ -269,3 +269,56 @@ def test_fit_curve_in_channel_panel(data):
         v.set_fit(params[:10], model)
     with pytest.raises(ValueError):
         v.set_fit(np.zeros(NCOL, dtype=[("flex", "f8")]), model)
+
+
+def test_channels_without_fit_are_marked_and_stepped_through(data):
+    v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
+    key(v, "n")                                             # no fit attached: nothing happens
+    assert v.channel == NCOL // 2
+    params = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])
+    params["flex"], params["lo"], params["hi"] = 1050.0, 900.0, 1200.0
+    nofit = [3, 4, 700, 1280 + 9]
+    params["flex"][nofit + [2000]] = 0
+    masked = np.zeros(NCOL, dtype=bool)
+    masked[2000] = True                                     # left out on purpose: not a failed fit
+    model = lambda th, p: 1000.0 * (th >= p["flex"])
+    v.set_fit(params, model, masked=masked)
+    ticks = sorted(seg[0][0] for seg in v._ticks.get_segments())
+    assert ticks == nofit and all(seg[1][1] == 1.0 for seg in v._ticks.get_segments())
+
+    # n and N go one channel without a fit at a time, around the ends
+    v.select(channel=0, draw=False)
+    visited = []
+    for _ in range(5):
+        key(v, "n")
+        visited.append(v.channel)
+    assert visited == nofit + [3]
+    key(v, "N")
+    assert v.channel == nofit[-1]
+    assert v._readout.get_text().endswith("no fit (4 of 2560 channels without fit)")
+    v.select(channel=2000, draw=False)
+    assert v._readout.get_text().endswith("masked")
+
+    # m and M: the same channel of the next and previous module, around the ends
+    v.select(channel=100, row=7, draw=False)
+    key(v, "m")
+    assert v.channel == 1380 and v.row == 7
+    key(v, "m")
+    assert v.channel == 100
+    key(v, "M")
+    assert v.channel == 1380
+
+    # a jump out of a zoomed view takes the view along, at the same width
+    v.ax.set_xlim(0, 200)
+    v.select(channel=4, draw=False)
+    key(v, "n")
+    lo, hi = v.ax.get_xlim()
+    assert v.channel == 700 and lo <= 700 <= hi and hi - lo == 200
+    key(v, "n")
+    lo, hi = v.ax.get_xlim()
+    assert v.channel == 1289 and lo <= 1289 <= hi and hi - lo == 200
+
+    # attaching other results replaces the marks
+    params["flex"][3] = 1000.0
+    v.set_fit(params, model)
+    assert sorted(seg[0][0] for seg in v._ticks.get_segments()) == [4, 700, 1289, 2000]

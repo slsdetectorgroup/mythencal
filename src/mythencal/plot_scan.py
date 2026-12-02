@@ -11,6 +11,8 @@ Mouse and keyboard on the figure:
     click             select the channel and step under the cursor (any panel)
     arrow keys        move the selection by one channel or one step
     shift + arrows    move by ten
+    m / M             the same channel of the next / previous module
+    n / N             the next / previous channel without a fit (after set_fit)
     scroll on image   change the upper colour limit (up: more contrast)
     scroll on panel   zoom the channel or threshold range about the cursor
     a / A             fit the side panels to the selected curves / back to the colour limits
@@ -18,7 +20,8 @@ Mouse and keyboard on the figure:
     toolbar           pan and zoom as usual, all panels follow
 
 After ``set_fit`` the channel panel also draws the fitted curve of the
-selected channel over the threshold range the fit used.
+selected channel over the threshold range the fit used, and the channels
+without a fit have a red tick on the top edge of the image.
 
 The arrow keys and l, k, L are taken away from matplotlib's default key
 bindings when the first viewer is created (c, v and backspace still step
@@ -141,6 +144,7 @@ class ThrScanViewer:
         self.nrow, self.ncol = nrow, ncol
         self.chans = np.arange(ncol)
         self.ylabel = ylabel
+        self.block = int(block)
         self.channel = ncol // 2
         self.row = nrow // 2
         self.vmin = 0.0
@@ -148,6 +152,9 @@ class ThrScanViewer:
         self._fit = None
         self._fit_model = None
         self._fit_label = None
+        self._masked = np.zeros(ncol, dtype=bool)
+        self._nofit = np.array([], dtype=int)      # channels without a fit, in order
+        self._ticks = None
         if self.vmax <= self.vmin:
             raise ValueError("vmax must be positive")
 
@@ -170,8 +177,8 @@ class ThrScanViewer:
 
     def _build(self, cmap, block, figsize, title):
         fig = plt.figure(figsize=figsize)
-        gs = fig.add_gridspec(8, 8, hspace=0, wspace=0,
-                              left=0.09, right=0.90, bottom=0.08, top=0.92)
+        gs = fig.add_gridspec(8, 8, hspace=0, wspace=0,     # a title gets the room of two lines
+                              left=0.09, right=0.90, bottom=0.08, top=0.86 if title else 0.92)
         ax = fig.add_subplot(gs[:5, 3:])
         axc = fig.add_subplot(gs[:5, :3], sharey=ax)   # counts vs step, one channel
         axt = fig.add_subplot(gs[5:, 3:], sharex=ax)   # counts vs channel, one step
@@ -206,7 +213,7 @@ class ThrScanViewer:
         self._check = CheckButtons(self._check_ax, ["log"], [False])
         self._check.on_clicked(lambda label: self.set_log(self._check.get_status()[0]))
         if title:
-            fig.suptitle(title)
+            fig.suptitle(title, fontsize=10)
 
         y0 = self.thr[self.row]
         (self._line_c,) = axc.plot([], [], **_POINTS)
@@ -252,14 +259,18 @@ class ThrScanViewer:
         if draw:
             self._blit.update()
 
-    def set_fit(self, params, model, label=None):
+    def set_fit(self, params, model, label=None, masked=None):
         """Attach per-channel fit results to draw in the channel panel.
 
         ``params`` is a structured array with one record per channel and at
         least the fields ``flex`` (0 means no fit), ``lo`` and ``hi`` (the
         threshold range the fit used). ``model(thresholds, params[ch])``
         returns the fitted counts. ``label(params[ch])`` gives the text for
-        the readout; by default flex and, when present, noise are shown."""
+        the readout; by default flex and, when present, noise are shown.
+
+        The channels without a fit get a red tick on the top edge of the
+        image and are the stops of the n / N keys. ``masked`` (one bool per
+        channel) are channels left out on purpose: they are not marked."""
         params = np.asarray(params)
         if params.shape != (self.ncol,):
             raise ValueError(f"fit parameters for {params.shape} channels, viewer has {self.ncol}")
@@ -268,8 +279,16 @@ class ThrScanViewer:
             if name not in names:
                 raise ValueError(f"fit parameters need a field '{name}'")
         self._fit, self._fit_model, self._fit_label = params, model, label
+        self._masked = np.zeros(self.ncol, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
+        if self._masked.shape != (self.ncol,):
+            raise ValueError(f"mask for {self._masked.shape} channels, viewer has {self.ncol}")
+        self._nofit = np.flatnonzero(~(params["flex"] > 0) & ~self._masked)
+        if self._ticks is not None:
+            self._ticks.remove()
+        self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
+                                     color="red", lw=0.8)
         self._refresh_selection()
-        self._blit.update()
+        self.fig.canvas.draw()          # the ticks are part of the cached background
 
     def _fit_text(self, p):
         if self._fit_label is not None:
@@ -382,7 +401,8 @@ class ThrScanViewer:
                 text += "\n" + self._fit_text(p)
             else:
                 self._line_fit.set_data([], [])
-                text += "\nno fit"
+                text += ("\nmasked" if self._masked[ch] else
+                         f"\nno fit ({len(self._nofit)} of {self.ncol} channels without fit)")
         self._readout.set_text(text)
 
     def _on_click(self, event):
@@ -418,8 +438,40 @@ class ThrScanViewer:
         hi = min(center + (lim[1] - center) * f, full[1])
         return lo, hi
 
+    def _jump(self, channel):
+        """Select a channel that may be outside the view: the view moves
+        with it, keeping its width."""
+        lo, hi = self.ax.get_xlim()
+        if lo <= channel <= hi:
+            self.select(channel=channel)
+            return
+        width = hi - lo
+        lo = min(max(channel - width / 2, self._xfull[0]), self._xfull[1] - width)
+        self.select(channel=channel, draw=False)
+        self.ax.set_xlim(lo, lo + width)
+        self.fig.canvas.draw_idle()
+
+    def _next_nofit(self, direction):
+        """The next (1) or previous (-1) channel without a fit, around the
+        ends; None if every channel has one."""
+        if len(self._nofit) == 0:
+            return None
+        if direction > 0:
+            i = np.searchsorted(self._nofit, self.channel, side="right")
+        else:
+            i = np.searchsorted(self._nofit, self.channel, side="left") - 1
+        return int(self._nofit[i % len(self._nofit)])
+
     def _on_key(self, event):
         key = event.key or ""
+        if key in ("n", "N"):
+            channel = self._next_nofit(1 if key == "n" else -1)
+            if channel is not None:
+                self._jump(channel)
+            return
+        if key in ("m", "M"):
+            self._jump((self.channel + (self.block if key == "m" else -self.block)) % self.ncol)
+            return
         n = 10 if key.startswith("shift+") else 1
         key = key.removeprefix("shift+")
         if key == "left":
