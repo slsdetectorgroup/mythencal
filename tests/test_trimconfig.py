@@ -207,3 +207,26 @@ def test_wrong_arguments(tmp_path):
         cli.trim(str(tmp_path / "none.toml"))
     with pytest.raises(SystemExit):
         cli.main(["trim"])
+
+
+def test_figures_of_the_steps_before_a_stop_are_shown(tmp_path, det, monkeypatch, capsys):
+    import matplotlib.pyplot as plt
+    quiet(cli.trim, str(write(tmp_path)))
+    shown = []
+    monkeypatch.setattr(plt, "show", lambda: shown.append(len(plt.get_fignums())))
+    # the threshold is analysed (and plotted) again with another cut, then the vtrim scan is refused
+    f = write(tmp_path, steps=["threshold", "vtrim"], extra="nsigma = 1\nanalyze_only = true")
+    f.write_text(f.read_text().replace("plot = false", "plot = true"))
+    plt.close("all")
+    with pytest.raises(SystemExit, match="acquire the scan again"):
+        quiet(cli.trim, str(f))
+    assert shown and shown[0] >= 1
+    assert "Close the figures" in capsys.readouterr().err
+
+    # Ctrl-C while waiting closes the figures and ends the same way
+    def interrupted():
+        raise KeyboardInterrupt
+    monkeypatch.setattr(plt, "show", interrupted)
+    with pytest.raises(SystemExit, match="acquire the scan again"):
+        quiet(cli.trim, str(f))
+    assert not plt.get_fignums()

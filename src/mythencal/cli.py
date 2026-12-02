@@ -2,6 +2,7 @@
 
     mythencal trim CONFIG.toml       trim the detector as the file says
     mythencal trim --example         print an example configuration file
+    mythencal plot RUN.h5            figures that summarise a trimming run file
 """
 
 import argparse
@@ -12,6 +13,19 @@ from .trimming import config as trimconfig
 from .trimming.run import StepError
 
 _viewers = []   # scan viewers, kept alive so that the figures stay interactive
+
+
+def wait_for_figures(message=""):
+    """Block until the open figures are closed; Ctrl-C closes them. In an
+    interactive session they stay open and the prompt comes back."""
+    import matplotlib.pyplot as plt
+    if sys.flags.interactive or hasattr(sys, "ps1") or not plt.get_fignums():
+        return
+    print(message + "Close the figures (or press Ctrl-C) to end.", file=sys.stderr)
+    try:
+        plt.show()
+    except KeyboardInterrupt:
+        plt.close("all")
 
 
 def trim(path):
@@ -29,6 +43,7 @@ def trim(path):
         matplotlib.use("Agg")
 
     runs = []
+    stopped = None
     try:
         if cfg["analyze_only"]:
             from .trimming import analysis               # needs no slsdet
@@ -48,11 +63,12 @@ def trim(path):
                 det.set_gain(det.gain_caps("defaultGain"), "STANDARD")
                 det.set_counters([0])
     except StepError as e:
-        raise SystemExit(f"Stopped: {e}")
+        stopped = f"Stopped: {e}"
 
-    if cfg["plot"] and not (sys.flags.interactive or hasattr(sys, "ps1")):
-        import matplotlib.pyplot as plt
-        plt.show()
+    if cfg["plot"]:                  # also the figures of the steps before a stop
+        wait_for_figures(f"{stopped}\n" if stopped else "")
+    if stopped:
+        raise SystemExit(stopped)
     return runs
 
 
@@ -62,8 +78,23 @@ def main(argv=None):
     p = sub.add_parser("trim", help="trim the detector as a configuration file says")
     p.add_argument("config", nargs="?", help="configuration file (TOML)")
     p.add_argument("--example", action="store_true", help="print an example configuration file")
+    q = sub.add_parser("plot", help="figures that summarise a trimming run file")
+    q.add_argument("run", help="trimming run file (.h5)")
+    q.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
+                   help="module numbers to leave out, e.g. --skip 0 for a control module")
+    q.add_argument("--save", help="write figure 1 to this file (png, pdf, ...) and figure 2 next to it as"
+                                  " <name>_modules")
+    q.add_argument("--no-show", action="store_true", help="do not open the figures")
     args = parser.parse_args(argv)
-    if args.example:
+    if args.command == "plot":
+        if args.no_show:
+            import matplotlib
+            matplotlib.use("Agg")
+        from .trimming.plot import plot_run
+        plot_run(args.run, args.skip, args.save)
+        if not args.no_show:
+            wait_for_figures()
+    elif args.example:
         print(files("mythencal.trimming").joinpath("example.toml").read_text(), end="")
     elif args.config is None:
         p.error("give a configuration file, or --example for one to start from")

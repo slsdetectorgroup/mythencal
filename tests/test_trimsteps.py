@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from fakedetector import FakeMythen3, wrap
-from mythencal import fit_scurve as fsc
-from mythencal.trimming import acquire, analysis, trimfile
+from mythencal import cli, fit_scurve as fsc
+from mythencal.trimming import acquire, analysis, plot, trimfile
 from mythencal.trimming.run import TrimRun, StepError, STEPS
 
 NMOD = 2
@@ -222,3 +222,27 @@ def test_raw_files_on_request(tmp_path):
     run = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[], []], write_raw=True)
     quiet(acquire.run_step, wrap(d), rx, run, "threshold", plot=False)
     assert d.fwrite == 1 and d.fname == "fake_TB0_c0" and d.findex == 7
+
+
+def test_plot_reads_the_run_file(trimmed, tmp_path):
+    run = copy_of(trimmed, tmp_path)
+    title, serials, before, after, vth, trimbits = plot.read_run_file(run.path)
+    assert title == "fake  index 7" and serials == [100, 101]
+    assert np.array_equal(before, run.read("threshold", "fit")["flex"])
+    assert np.array_equal(after, run.read("verify", "fit")["flex"])
+    assert vth == list(run.read("threshold", "vth"))
+    assert np.array_equal(trimbits, run.read("trimbits", "trimbits"))
+
+    out = tmp_path / "trimming.png"
+    quiet(cli.main, ["plot", str(run.path), "--save", str(out), "--no-show", "--skip", "0"])
+    assert out.exists() and (tmp_path / "trimming_modules.png").exists()
+
+    # a run with the threshold step only: the other steps are left out
+    d, rx = detector(tmp_path / "new")
+    new = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[], []])
+    quiet(acquire.run_step, wrap(d), rx, new, "threshold", plot=False)
+    title, serials, before, after, vth, trimbits = plot.read_run_file(new.path)
+    assert before is not None and after is None and trimbits == [None, None]
+    quiet(plot.plot_run, new.path)
+    with pytest.raises(SystemExit, match="no trimming run file"):
+        plot.plot_run(tmp_path / "none.h5")
