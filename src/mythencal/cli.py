@@ -3,6 +3,7 @@
     mythencal trim CONFIG.toml       trim the detector as the file says
     mythencal trim --example         print an example configuration file
     mythencal plot RUN.h5            figures that summarise a trimming run file
+    mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
 """
 
 import argparse
@@ -82,8 +83,12 @@ def main(argv=None):
     q.add_argument("run", help="trimming run file (.h5)")
     q.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
                    help="module numbers to leave out, e.g. --skip 0 for a control module")
+    q.add_argument("--vtrim", type=int, nargs="*", metavar="MODULE",
+                   help="show how the vtrim was chosen instead: the vtrim at which each channel reaches its"
+                        " target, all modules in one figure, and one detailed figure for each module number given")
     q.add_argument("--save", help="write figure 1 to this file (png, pdf, ...) and figure 2 next to it as"
-                                  " <name>_modules")
+                                  " <name>_modules; with --vtrim the figure of all modules, and those of the"
+                                  " named modules as <name>_m<module>")
     q.add_argument("--no-show", action="store_true", help="do not open the figures")
     args = parser.parse_args(argv)
     if args.command == "plot":
@@ -91,7 +96,7 @@ def main(argv=None):
             import matplotlib
             matplotlib.use("Agg")
         from .trimming.plot import plot_run
-        plot_run(args.run, args.skip, args.save)
+        plot_run(args.run, args.skip, args.save, args.vtrim)
         if not args.no_show:
             wait_for_figures()
     elif args.example:

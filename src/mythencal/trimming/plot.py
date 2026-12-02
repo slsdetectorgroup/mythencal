@@ -18,6 +18,20 @@ Figure 2, threshold dispersion:
                                  trimming, on the same axes for all modules
 
 A step that has not been run is left out of the figures.
+
+With ``mythencal plot --vtrim`` these figures are made instead, on how the
+vtrim of each module was chosen in step 2:
+
+    vtrim per channel            the vtrim at which each channel reaches its
+                                 target counts with trimbits 63, all modules
+                                 side by side, with the median of each module
+                                 and the vtrim chosen for it; below, how many
+                                 channels of each module never reach their
+                                 target inside the scan
+    one figure per named module  the same for one module with the spread
+                                 (median +- sigma), the cut median - nsigma
+                                 sigma that the choice is made from, and the
+                                 distribution over the channels
 """
 
 from pathlib import Path
@@ -49,6 +63,29 @@ def read_run_file(path):
     vth = [None] * nmod if vth is None else [int(v) for v in vth]
     trimbits = [None] * nmod if trimbits is None else [tb.astype(int) for tb in trimbits]
     return f"{cfg['name']}  index {cfg['findex']}", serials, before, after, vth, trimbits
+
+
+def read_vtrim(path):
+    """What step 2 found, or None if it has no results: a dict with the vtrim
+    at which every channel reaches its target ``per_channel`` (nmod, 1280),
+    the chosen ``vtrim`` (nmod), ``masked`` (nmod, 1280, True for channels
+    left out), ``nsigma`` and ``end``, the end of the scan that a channel is
+    put at when it never reaches its target."""
+    run = TrimRun(path)
+    if not (run.has("vtrim", "per_channel") and run.has("vtrim", "vtrim")):
+        return None
+    if run.status("vtrim") == "stale":
+        print("NOTE the results of step 'vtrim' are from before an earlier step was run again")
+    cfg = run.config
+    per_channel = run.read("vtrim", "per_channel")
+    masked = np.zeros(per_channel.shape, dtype=bool)
+    for imod, channels in enumerate(run.chanmask):
+        masked[imod, channels] = True
+    values = run.read("vtrim", "values")
+    # the scan is walked from the baseline towards this end (see find_target_vtrim)
+    end = float(values.min() if cfg["sign"] else values.max())
+    return dict(per_channel=per_channel, vtrim=run.read("vtrim", "vtrim"), masked=masked,
+                nsigma=float(cfg["nsigma_vtrim"]), end=end)
 
 
 def spread(v):
@@ -190,10 +227,110 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
     return fig
 
 
-def plot_run(path, skip=(), save=None):
+def vtrim_stats(vt, imod):
+    """Of module ``imod``: channel numbers and their vtrim without the masked
+    channels, which of them never reach their target, and the median and
+    sigma the choice of vtrim is made from (as find_target_vtrim does)."""
+    keep = ~vt["masked"][imod]
+    chan, cross = np.flatnonzero(keep), vt["per_channel"][imod][keep]
+    never = cross == vt["end"]
+    if not len(cross):
+        return chan, cross, never, np.nan, np.nan
+    return chan, cross, never, float(np.median(cross)), float(np.std(cross))
+
+
+def plot_vtrim(vt, serials, title, modules):
+    """The vtrim at which each channel reaches its target and the vtrim
+    chosen for each module, the modules side by side."""
+    import matplotlib.pyplot as plt
+    nmod = len(modules)
+    fig, (ax, axn) = plt.subplots(2, 1, figsize=(min(max(0.7 * nmod + 2, 10), 18), 7.5), constrained_layout=True,
+                                  gridspec_kw=dict(height_ratios=[4, 1]))
+    nnever = []
+    first = True
+    for imod in modules:
+        chan, cross, never, median, _ = vtrim_stats(vt, imod)
+        x0 = imod * NCHAN
+        chosen = vt["vtrim"][imod]
+        ax.plot(x0 + chan[~never], cross[~never], ".", markersize=1.2, color="C0",
+                label="channel reaches its target" if first else None)
+        ax.plot(x0 + chan[never], cross[never], "|", markersize=7, color="C1",
+                label="never reaches it" if first else None)
+        ax.hlines(median, x0, x0 + NCHAN, color="k", lw=1.4, zorder=3, label="median of the module" if first else None)
+        ax.hlines(chosen, x0, x0 + NCHAN, color="C3", lw=1.8, zorder=3, label="chosen vtrim" if first else None)
+        ax.annotate(f"{chosen}", (x0 + NCHAN / 2, chosen), xytext=(0, -3), textcoords="offset points",
+                    color="C3", ha="center", va="top", fontsize=7)
+        nnever.append(int(never.sum()))
+        first = False
+    module_lines(ax, modules)
+    ax.set_xlabel("Channel")
+    ax.set_ylabel("Vtrim where the channel reaches its target (DAC)")
+    legend = ax.legend(loc="best", ncol=4, fontsize=8)
+    legend.legend_handles[0].set_markersize(7)
+
+    mods = np.arange(nmod)
+    bars = axn.bar(mods, nnever, 0.7, color="C1")
+    axn.bar_label(bars, fontsize=7)
+    axn.set_ylim(0, max(nnever) * 1.35 + 1)
+    axn.set_xlim(-0.6, nmod - 0.4)
+    axn.set_xticks(mods, [f"{i}\n{serials[i]:04d}" for i in modules], fontsize=8)
+    axn.set_xlabel("Module / serial number")
+    axn.set_ylabel("Channels that never\nreach their target")
+
+    fig.suptitle(f"Vtrim per channel and the vtrim chosen for each module (step 2): {title}")
+    fig.canvas.manager.set_window_title("Vtrim per channel")
+    return fig
+
+
+def plot_vtrim_module(vt, serials, title, imod):
+    """One module: the vtrim at which each channel reaches its target, its
+    distribution, and how the vtrim of the module follows from it."""
+    import matplotlib.pyplot as plt
+    chan, cross, never, median, sigma = vtrim_stats(vt, imod)
+    chosen, nsigma = vt["vtrim"][imod], vt["nsigma"]
+    cut = median - nsigma * sigma
+    low = (cross < chosen) & ~never
+    masked = np.flatnonzero(vt["masked"][imod])
+    fig, (ax, axh) = plt.subplots(1, 2, figsize=(13, 5.5), constrained_layout=True, sharey=True,
+                                  gridspec_kw=dict(width_ratios=[5, 1]))
+    ok = ~never & ~low
+    ax.plot(chan[ok], cross[ok], ".", markersize=3, color="C0", label="channel reaches its target")
+    ax.plot(chan[low], cross[low], "o", markersize=5, mfc="none", color="C4",
+            label=f"reaches it below the chosen vtrim: {low.sum()}")
+    ax.plot(chan[never], cross[never], "|", markersize=8, color="C1",
+            label=f"never reaches it (end of the scan): {never.sum()}")
+    ax.plot(masked, np.full(len(masked), chosen), "x", color="k", markersize=6, label=f"masked: {len(masked)}")
+    for a in (ax, axh):
+        labels = a is ax
+        a.axhspan(median - sigma, median + sigma, color="0.6", alpha=0.25, lw=0,
+                  label=f"median ± σ, σ = {sigma:.0f}" if labels else None)
+        a.axhline(median, color="k", lw=1.2, label=f"median {median:.0f}" if labels else None)
+        a.axhline(cut, color="C3", lw=1, ls=":", label=f"median − {nsigma:g}σ = {cut:.0f}" if labels else None)
+        a.axhline(chosen, color="C3", lw=1.8, label=f"chosen vtrim {chosen}" if labels else None)
+    ax.set_xlim(-NCHAN * 0.02, NCHAN * 1.02)
+    ax.set_xlabel("Channel")
+    ax.set_ylabel("Vtrim where the channel reaches its target (DAC)")
+    fig.legend(loc="outside lower center", fontsize=8, ncol=4)      # below, not over the channels
+    if len(cross):
+        step = np.diff(np.unique(cross)).min() if len(np.unique(cross)) > 1 else 1.0
+        axh.hist(cross, bins=np.arange(cross.min() - step / 2, cross.max() + step, step),
+                 orientation="horizontal", color="C0", alpha=0.7)
+    axh.set_xlabel("Channels")
+    fig.suptitle(f"Vtrim of module {imod} ({serials[imod]:04d}) (step 2): {title}\n"
+                 f"chosen vtrim: median − {nsigma:g}σ, but not below the lowest channel")
+    fig.canvas.manager.set_window_title(f"Vtrim of module {imod}")
+    return fig
+
+
+def plot_run(path, skip=(), save=None, vtrim=None):
     """Make the two figures of the run file ``path``, leaving out the modules
-    ``skip``. ``save`` writes figure 1 to that file (png, pdf, ...) and
-    figure 2 next to it as <name>_modules. Returns the figures."""
+    ``skip``; ``save`` writes figure 1 to that file (png, pdf, ...) and
+    figure 2 next to it as <name>_modules.
+
+    With ``vtrim`` (a list of module numbers, may be empty) the vtrim figures
+    are made instead: the vtrim per channel of all modules, written to
+    ``save``, and one figure for each module in the list, written next to it
+    as <name>_m<module>. Returns the figures."""
     path = Path(path).expanduser()
     if not path.is_file():
         raise SystemExit(f"no trimming run file {path}")
@@ -202,21 +339,31 @@ def plot_run(path, skip=(), save=None):
     modules = [i for i in range(nmod) if i not in skip]
     if not modules:
         raise SystemExit("--skip leaves no modules")
+    unknown = sorted(set(vtrim or ()) - set(range(nmod)))
+    if unknown:
+        raise SystemExit(f"--vtrim: no module {unknown}, the run has modules 0 to {nmod - 1}")
     if skip:
         print("skipping module(s)", sorted(set(skip) & set(range(nmod))))
-    if before is None:
-        print("no fits before trimming found")
-    if after is None:
-        print("no fits after trimming found")
-    if all(tb is None for tb in trimbits):
-        print("no trimbits found")
 
-    fig = plot(before, after, vth, trimbits, serials, title, modules)
-    fig_modules = plot_modules(before, after, vth, serials, title, modules)
+    if vtrim is not None:
+        vt = read_vtrim(path)
+        if vt is None:
+            raise SystemExit(f"{path.name} has no vtrim results (step 2)")
+        figures = [("", plot_vtrim(vt, serials, title, modules))]
+        figures += [(f"_m{imod:02d}", plot_vtrim_module(vt, serials, title, imod)) for imod in sorted(set(vtrim))]
+    else:
+        if before is None:
+            print("no fits before trimming found")
+        if after is None:
+            print("no fits after trimming found")
+        if all(tb is None for tb in trimbits):
+            print("no trimbits found")
+        figures = [("", plot(before, after, vth, trimbits, serials, title, modules)),
+                   ("_modules", plot_modules(before, after, vth, serials, title, modules))]
     if save:
         save = Path(save)
-        modules_file = save.with_name(f"{save.stem}_modules{save.suffix}")
-        fig.savefig(save, dpi=120)
-        fig_modules.savefig(modules_file, dpi=120)
-        print("wrote", save, "and", modules_file)
-    return fig, fig_modules
+        files = [save.with_name(f"{save.stem}{ending}{save.suffix}") for ending, _ in figures]
+        for file, (_, figure) in zip(files, figures):
+            figure.savefig(file, dpi=120)
+        print("wrote", ", ".join(str(file) for file in files))
+    return tuple(figure for _, figure in figures)

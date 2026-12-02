@@ -237,6 +237,18 @@ def test_plot_reads_the_run_file(trimmed, tmp_path):
     quiet(cli.main, ["plot", str(run.path), "--save", str(out), "--no-show", "--skip", "0"])
     assert out.exists() and (tmp_path / "trimming_modules.png").exists()
 
+    # the vtrim figures instead, on request: all modules, and one for each named module
+    vt = plot.read_vtrim(run.path)
+    assert np.array_equal(vt["per_channel"], run.read("vtrim", "per_channel")) and vt["end"] == 0
+    chan, cross, never, median, sigma = plot.vtrim_stats(vt, 1)
+    assert len(chan) == plot.NCHAN and median - vt["nsigma"] * sigma <= vt["vtrim"][1] + 1
+    out = tmp_path / "v.png"
+    quiet(cli.main, ["plot", str(run.path), "--save", str(out), "--no-show", "--vtrim", "1"])
+    assert sorted(f.name for f in tmp_path.glob("v*.png")) == ["v.png", "v_m01.png"]
+    assert len(quiet(plot.plot_run, run.path, vtrim=[])) == 1
+    with pytest.raises(SystemExit, match="no module"):
+        plot.plot_run(run.path, vtrim=[5])
+
     # a run with the threshold step only: the other steps are left out
     d, rx = detector(tmp_path / "new")
     new = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[], []])
@@ -244,5 +256,7 @@ def test_plot_reads_the_run_file(trimmed, tmp_path):
     title, serials, before, after, vth, trimbits = plot.read_run_file(new.path)
     assert before is not None and after is None and trimbits == [None, None]
     quiet(plot.plot_run, new.path)
+    with pytest.raises(SystemExit, match="no vtrim results"):
+        plot.plot_run(new.path, vtrim=[])
     with pytest.raises(SystemExit, match="no trimming run file"):
         plot.plot_run(tmp_path / "none.h5")
