@@ -219,6 +219,55 @@ def test_automatic_cut_keeps_a_scan_without_noise_whole():
     assert fsc.last_auto_info["onset"] is None and fsc.last_auto_info["margin"] == fsc.NOISE_MARGIN_DEFAULT
 
 
+@pytest.mark.parametrize("sgn", [True, False])
+@pytest.mark.parametrize("dense", [False, True])
+def test_automatic_cut_ignores_bursts_on_the_baseline(sgn, dense):
+    """Frames in which every channel counts a burst, as seen on the empty
+    baseline of a module, must not be taken for the S-curve edge: neither a
+    few single ones nor so many that they come several in a row."""
+    thr = np.arange(1700, 1000 - 5, -5)
+    rng = np.random.default_rng(5)
+    nch = 300
+    flex = rng.normal(1370, 23, nch)
+    x = thr if sgn else 2700 - thr                       # mirror for rising S-curves
+    y = model(x, flex, rng.normal(39, 2, nch), rng.normal(2500, 200, nch), 0.003, True) + 1
+    towards_plateau = np.argsort(-x)                     # frame numbers, from the baseline end
+    if dense:                                            # half the baseline frames, from the first one on
+        burst = (x > 1500) & (rng.random(len(thr)) < 0.5)
+        burst[towards_plateau[0]] = True
+    else:                                                # a few, single or two in a row, none at the start
+        burst = np.zeros(len(thr), dtype=bool)
+        burst[towards_plateau[[20, 21, 27, 33, 34]]] = True
+    data = rng.poisson(y + 25 * burst[:, None]).astype(np.int32)
+    truth = flex if sgn else 2700 - flex
+    fsc.sign = sgn
+    fsc.init_params(1500)
+    rec = fsc.fit_all_records(thr, data)
+    good = rec["flex"] > 0
+    assert good.mean() > 0.99
+    assert abs(np.median((rec["flex"] - truth)[good])) < 1
+    # the steepest point of the median curve, a little below the inflection points
+    assert abs(fsc.last_auto_info["edge"] - np.median(truth)) < 40
+
+
+def test_automatic_cut_fits_channels_with_twice_the_counts():
+    """The strips at the module edges count about twice as much as the
+    others; the amplitude limit from the median must leave room for them."""
+    thr = np.arange(1400, 1000 - 5, -5)
+    data, flex, _ = noisy_scan(thr, True)
+    edges = [0, data.shape[1] - 1]
+    middle = data.shape[1] // 2
+    rng = np.random.default_rng(7)
+    for ich in edges:                                    # the median channel, with 2.3 times the counts
+        data[:, ich] = rng.poisson(2.3 * data[:, middle])
+    fsc.init_params(1500)
+    rec = fsc.fit_all_records(thr, data)
+    assert (rec["flex"][edges] > 0).all()
+    np.testing.assert_allclose(rec["flex"][edges], rec["flex"][middle], atol=3)
+    np.testing.assert_allclose(rec["ampl"][edges], 2.3 * rec["ampl"][middle], rtol=0.05)
+    assert (rec["flex"] > 0).mean() > 0.99
+
+
 def test_automatic_cut_without_an_edge_fits_nothing():
     rng = np.random.default_rng(0)
     flat = rng.poisson(20, (len(THR_DESC), 50)).astype(np.int32)
