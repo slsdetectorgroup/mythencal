@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mythencal"
+version = "0.1.0"
+description = "Experimental calibration software."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aare",
+    "boost-histogram",
+    "h5py",
+    "matplotlib",
+    "numpy",
+    "pyzmq",
+    "scipy",
+]
+
+[project.optional-dependencies]
+detector = ["slsdet>=9.2,<11"]
+progress = ["tqdm"]
+test = ["pytest"]
+
+[project.scripts]
+mythencal = "mythencal.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
