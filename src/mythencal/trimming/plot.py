@@ -38,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .run import NCHAN, TrimRun
+from .run import NCHAN, TrimRun, missing_run_file
 
 
 def read_run_file(path):
@@ -331,10 +331,13 @@ def plot_run(path, skip=(), save=None, vtrim=None):
     are made instead: the vtrim per channel of all modules, written to
     ``save``, and one figure for each module in the list, written next to it
     as <name>_m<module>. Returns the figures."""
-    path = Path(path).expanduser()
+    path = Path(path).expanduser().absolute()
     if not path.is_file():
-        raise SystemExit(f"no trimming run file {path}")
-    title, serials, before, after, vth, trimbits = read_run_file(path)
+        raise SystemExit(missing_run_file(path))
+    try:
+        title, serials, before, after, vth, trimbits = read_run_file(path)
+    except (OSError, KeyError) as e:
+        raise SystemExit(f"cannot read {path} as a trimming run file: {e}")
     nmod = len(serials)
     modules = [i for i in range(nmod) if i not in skip]
     if not modules:
@@ -361,9 +364,12 @@ def plot_run(path, skip=(), save=None, vtrim=None):
         figures = [("", plot(before, after, vth, trimbits, serials, title, modules)),
                    ("_modules", plot_modules(before, after, vth, serials, title, modules))]
     if save:
-        save = Path(save)
+        save = Path(save).expanduser().absolute()
         files = [save.with_name(f"{save.stem}{ending}{save.suffix}") for ending, _ in figures]
         for file, (_, figure) in zip(files, figures):
-            figure.savefig(file, dpi=120)
+            try:
+                figure.savefig(file, dpi=120)
+            except OSError as e:
+                raise SystemExit(f"cannot write the figure {file}: {e.strerror or e}")
         print("wrote", ", ".join(str(file) for file in files))
     return tuple(figure for _, figure in figures)

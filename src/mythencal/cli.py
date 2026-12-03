@@ -12,7 +12,7 @@ import sys
 from importlib.resources import files
 
 from .trimming import config as trimconfig
-from .trimming.run import StepError
+from .trimming.run import StepError, missing_run_file
 
 _viewers = []   # scan viewers, kept alive so that the figures stay interactive
 
@@ -30,15 +30,27 @@ def wait_for_figures(message=""):
         plt.close("all")
 
 
+def load_config(path):
+    """The configuration file ``path``; ends the program with the full path
+    of the file when it cannot be read."""
+    from pathlib import Path
+    full = Path(path).expanduser().absolute()
+    try:
+        return trimconfig.load_config(path)
+    except FileNotFoundError:
+        raise SystemExit(f"Configuration: no file {full}")
+    except OSError as e:
+        raise SystemExit(f"Configuration: cannot read {full}: {e.strerror or e}")
+    except UnicodeDecodeError:
+        raise SystemExit(f"Configuration: {full} is not a text file")
+    except trimconfig.ConfigError as e:
+        raise SystemExit(f"Configuration: {e}")
+
+
 def trim(path):
     """Run the steps of the configuration file for each of its gain modes;
     returns the TrimRun of each. See trimming.config for the file."""
-    try:
-        cfg = trimconfig.load_config(path)
-    except FileNotFoundError:
-        raise SystemExit(f"Configuration: no file {path}")
-    except trimconfig.ConfigError as e:
-        raise SystemExit(f"Configuration: {e}")
+    cfg = load_config(path)
 
     if not cfg["plot"]:
         import matplotlib
@@ -82,19 +94,18 @@ def plot_targets(path, save=None):
     from pathlib import Path
     if Path(path).suffix.lower() != ".toml":
         return [(path, save)]
-    try:
-        cfg = trimconfig.load_config(path)
-    except FileNotFoundError:
-        raise SystemExit(f"Configuration: no file {path}")
-    except trimconfig.ConfigError as e:
-        raise SystemExit(f"Configuration: {e}")
+    cfg = load_config(path)
     targets = []
     for gain in cfg["gains"]:
         file = save
         if save and len(cfg["gains"]) > 1:
             file = Path(save)
             file = file.with_name(f"{file.stem}_{trimconfig.run_name(cfg, gain)}{file.suffix}")
-        targets.append((trimconfig.run_path(cfg, gain), file))
+        run = trimconfig.run_path(cfg, gain)
+        if not run.is_file():
+            raise SystemExit(f"{missing_run_file(run)}. The file name is made of the settings, gain, energy,"
+                             f" highvoltage, exptime and findex in {cfg['source_file']}")
+        targets.append((run, file))
     return targets
 
 

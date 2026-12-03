@@ -80,13 +80,26 @@ def scan_values(start, stop, step):
     return np.arange(start, stop + step, step)
 
 
+def missing_run_file(path):
+    """What to say when the run file ``path`` is not there: its full path,
+    and the run files that are in its folder, if any."""
+    path = Path(path).expanduser().absolute()
+    if path.is_dir():
+        return f"{path} is a folder, not a trimming run file"
+    if not path.parent.is_dir():
+        return f"no trimming run file {path}: the folder {path.parent} does not exist"
+    others = sorted(f.name for f in path.parent.glob("*.h5"))
+    found = f"it has {', '.join(others)}" if others else "it has no .h5 files"
+    return f"no trimming run file {path}: not in the folder {path.parent}, {found}"
+
+
 class TrimRun:
     """One trimming run in an HDF5 file, see the module documentation."""
 
     def __init__(self, path):
         self.path = Path(path)
-        if not self.path.exists():
-            raise FileNotFoundError(f"no trimming run file {self.path}")
+        if not self.path.is_file():
+            raise FileNotFoundError(missing_run_file(self.path))
 
     def __repr__(self):
         return f"TrimRun({str(self.path)!r})"

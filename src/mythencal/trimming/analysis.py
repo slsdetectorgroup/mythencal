@@ -20,7 +20,7 @@ import numpy as np
 
 from .. import fit_scurve as fsc
 from . import config as trimconfig
-from .run import TrimRun, StepError, STEPS, SCAN_STEPS
+from .run import TrimRun, StepError, STEPS, SCAN_STEPS, missing_run_file
 from .trimfile import dac_index, write_trimbits
 
 
@@ -390,8 +390,10 @@ def continue_run(cfg, gain):
     the configuration. The settings the scans were recorded with must be the
     ones of the configuration."""
     path = trimconfig.run_path(cfg, gain)
-    if not path.exists():
-        raise StepError(f"no run file {path}: 'threshold' must be among the steps to start a new run")
+    if not path.is_file():
+        raise StepError(f"{missing_run_file(path)}. The file name is made of the settings, gain, energy,"
+                        " highvoltage, exptime and findex of the configuration; to start a new run"
+                        " 'threshold' must be among the steps")
     run=TrimRun(path)
     old=run.config
     recorded=dict(exptime=cfg["exptime"], highvoltage=cfg["highvoltage"], vicin=cfg["vicin"],

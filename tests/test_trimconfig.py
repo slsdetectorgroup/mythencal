@@ -2,6 +2,7 @@
 the simulated detector."""
 import contextlib
 import io
+import re
 from importlib.resources import files
 
 import numpy as np
@@ -244,3 +245,34 @@ def test_plot_takes_the_configuration_file(tmp_path, det):
     assert (tmp_path / "fig.png").is_file() and (tmp_path / "fig_modules.png").is_file()
     with pytest.raises(SystemExit, match="no file"):
         cli.plot_targets(str(tmp_path / "missing.toml"))
+
+
+# ------------------------------------------------- files that are not there
+def test_missing_files_are_named_in_full(tmp_path, det, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match=f"no file {re.escape(str(tmp_path / 'nothing.toml'))}"):
+        cli.trim("nothing.toml")
+    with pytest.raises(SystemExit, match=f"cannot read {re.escape(str(tmp_path))}"):
+        cli.trim(".")                                   # a folder
+    with pytest.raises(SystemExit, match=f"no trimming run file {re.escape(str(tmp_path / 'sub' / 'run.h5'))}"
+                                         ".*folder .* does not exist"):
+        cli.main(["plot", "sub/run.h5", "--no-show"])
+    (tmp_path / "text.h5").write_text("not hdf5")
+    with pytest.raises(SystemExit, match=f"cannot read {re.escape(str(tmp_path / 'text.h5'))}"):
+        cli.main(["plot", "text.h5", "--no-show"])
+
+    # the run file of a configuration: its full name and what is there instead
+    quiet(cli.trim, str(write(tmp_path)))
+    other = write(tmp_path, steps=["vtrim"]).read_text().replace("findex = 5", "findex = 6")
+    assert "findex = 6" in other
+    (tmp_path / "trim.toml").write_text(other)
+    folder = tmp_path / "data" / "standard" / "defaultGain"
+    expected = f"no trimming run file {re.escape(str(folder / f'{NAME}_6.h5'))}.*it has {NAME}_5.h5"
+    with pytest.raises(SystemExit, match=expected):
+        quiet(cli.trim, "trim.toml")
+    with pytest.raises(SystemExit, match=expected):
+        cli.main(["plot", "trim.toml", "--no-show"])
+
+    (tmp_path / "trim.toml").write_text(other.replace("findex = 6", "findex = 5"))
+    with pytest.raises(SystemExit, match=f"cannot write the figure {re.escape(str(tmp_path / 'nowhere' / 'fig.png'))}"):
+        quiet(cli.main, ["plot", "trim.toml", "--no-show", "--save", "nowhere/fig.png"])
