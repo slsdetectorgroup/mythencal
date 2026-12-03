@@ -4,6 +4,7 @@
     mythencal trim --example         print an example configuration file
     mythencal plot RUN.h5            figures that summarise a trimming run file
     mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
+    mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
 """
 
 import argparse
@@ -73,6 +74,30 @@ def trim(path):
     return runs
 
 
+def plot_targets(path, save=None):
+    """The run files ``mythencal plot`` is to show, each with the file to save
+    its figures to. ``path`` is a run file, or a trimming configuration file
+    (.toml), which stands for the run file of each of its gain modes; with
+    several gain modes the run name is added to ``save``."""
+    from pathlib import Path
+    if Path(path).suffix.lower() != ".toml":
+        return [(path, save)]
+    try:
+        cfg = trimconfig.load_config(path)
+    except FileNotFoundError:
+        raise SystemExit(f"Configuration: no file {path}")
+    except trimconfig.ConfigError as e:
+        raise SystemExit(f"Configuration: {e}")
+    targets = []
+    for gain in cfg["gains"]:
+        file = save
+        if save and len(cfg["gains"]) > 1:
+            file = Path(save)
+            file = file.with_name(f"{file.stem}_{trimconfig.run_name(cfg, gain)}{file.suffix}")
+        targets.append((trimconfig.run_path(cfg, gain), file))
+    return targets
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="mythencal")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -80,7 +105,8 @@ def main(argv=None):
     p.add_argument("config", nargs="?", help="configuration file (TOML)")
     p.add_argument("--example", action="store_true", help="print an example configuration file")
     q = sub.add_parser("plot", help="figures that summarise a trimming run file")
-    q.add_argument("run", help="trimming run file (.h5)")
+    q.add_argument("run", help="trimming run file (.h5), or the configuration file (.toml) of the trimming:"
+                               " the run file of each of its gain modes is shown")
     q.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
                    help="module numbers to leave out, e.g. --skip 0 for a control module")
     q.add_argument("--vtrim", type=int, nargs="*", metavar="MODULE",
@@ -96,7 +122,8 @@ def main(argv=None):
             import matplotlib
             matplotlib.use("Agg")
         from .trimming.plot import plot_run
-        plot_run(args.run, args.skip, args.save, args.vtrim)
+        for run, save in plot_targets(args.run, args.save):
+            plot_run(run, args.skip, save, args.vtrim)
         if not args.no_show:
             wait_for_figures()
     elif args.example:

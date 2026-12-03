@@ -232,3 +232,15 @@ def test_figures_of_the_steps_before_a_stop_are_shown(tmp_path, det, monkeypatch
     with pytest.raises(SystemExit, match="acquire the scan again"):
         quiet(cli.trim, str(f))
     assert not plt.get_fignums()
+
+
+# ------------------------------------------------------------ mythencal plot
+def test_plot_takes_the_configuration_file(tmp_path, det):
+    f = write(tmp_path)
+    run = quiet(cli.trim, str(f))[0]
+    assert cli.plot_targets("some/run.h5", "fig.png") == [("some/run.h5", "fig.png")]
+    assert cli.plot_targets(str(f), "fig.png") == [(run.path, "fig.png")]
+    quiet(cli.main, ["plot", str(f), "--no-show", "--save", str(tmp_path / "fig.png")])
+    assert (tmp_path / "fig.png").is_file() and (tmp_path / "fig_modules.png").is_file()
+    with pytest.raises(SystemExit, match="no file"):
+        cli.plot_targets(str(tmp_path / "missing.toml"))
