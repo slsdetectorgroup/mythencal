@@ -6,9 +6,10 @@ block per counter and module.
 
     v = plot_thrscan(data, smin, smax, sstep)
 
-Mouse and keyboard on the figure:
+The side bar on the left has the readout of the selected channel and step,
+the buttons (each with its key) and the colour bar. Mouse and keyboard:
 
-    click             select the channel and step under the cursor (any panel)
+    click or drag     select the channel and step under the cursor (any panel)
     arrow keys        move the selection by one channel or one step
     shift + arrows    move by ten
     m / M             the same channel of the next / previous module
@@ -16,12 +17,18 @@ Mouse and keyboard on the figure:
     scroll on image   change the upper colour limit (up: more contrast)
     scroll on panel   zoom the channel or threshold range about the cursor
     a / A             fit the side panels to the selected curves / back to the colour limits
-    l or checkbox     counts on a log scale (image, side panels and colour bar)
+    l                 counts on a log scale (image, side panels and colour bar)
     toolbar           pan and zoom as usual, all panels follow
 
 After ``set_fit`` the channel panel also draws the fitted curve of the
-selected channel over the threshold range the fit used, and the channels
-without a fit have a red tick on the top edge of the image.
+selected channel over the threshold range the fit used, the side bar lists
+every parameter of its fit, and the channels without a fit have a red tick
+on the top edge of the image. Above the image are strips with the fitted
+parameters of every channel (flex, noise and ampl, those the fit has); a
+click in a strip selects the channel. Values far from the others are drawn
+on the edge of their strip.
+
+The panels are laid out in inches and follow the size of the window.
 
 The arrow keys and l, k, L are taken away from matplotlib's default key
 bindings when the first viewer is created (c, v and backspace still step
@@ -34,53 +41,229 @@ The viewer can be filled while a scan is running::
         v.update_row(i, row)
 """
 
+import re
+from contextlib import contextmanager
+
 import numpy as np
 import boost_histogram as bh
 import matplotlib
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 from matplotlib.backend_bases import MouseButton
+from matplotlib.backend_tools import Cursors
 from matplotlib.colors import Normalize, SymLogNorm
-from matplotlib.widgets import CheckButtons
+from matplotlib.patches import FancyBboxPatch
+from matplotlib.ticker import MaxNLocator
 
 BLOCK = 1280  # channels per counter and module
+STRIP_FIELDS = ("flex", "noise", "ampl")     # fit parameters drawn above the image, if the fit has them
+STRIP_HEIGHT = 0.34                          # inches, each
+SIDE_WIDTH = 2.6                             # inches, the side bar
+FIGSIZE = (11.5, 8)
 
-_CURSOR = dict(color="C3", lw=0.8, alpha=0.9)
-_CURVE = dict(color="C0", lw=1.0)
-_POINTS = dict(color="C0", linestyle="none", marker=".", markersize=4)
-_FIT = dict(color="C1", lw=1.2)
+# colours of the figure
+_BG, _PANEL, _TEXT, _MUTED, _FAINT, _EDGE = "#f4f5f7", "#ffffff", "#1b2230", "#6c7686", "#b4bbc6", "#d3d8e0"
+_ACCENT, _ON_ACCENT, _HOVER, _BUTTON_EDGE, _TRACK = "#2563eb", "#ffffff", "#e4ecfd", "#c8cfda", "#e9ecf1"
+_RED = "#e5484d"
+_CURSOR = dict(color=_RED, lw=0.9, alpha=0.9)
+_CURVE = dict(color=_ACCENT, lw=0.9)
+_POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
+_FIT = dict(color="#f08c00", lw=1.4)
+_STRIP = dict(color=_ACCENT, linestyle="none", marker=",")
+_ROUND = "round,pad=0,rounding_size=0.07"
 
 
-class _BlitManager:
-    """Redraw only the animated artists on top of a cached background."""
+def _font():
+    """A plain sans serif the machine has."""
+    have = set(font_manager.get_font_names())
+    return next((name for name in ("Inter", "Arial", "Liberation Sans") if name in have), "DejaVu Sans")
 
-    def __init__(self, canvas, artists):
+
+class _Blit:
+    """Redraw the animated artists on top of the cached figure, in two
+    layers: the chrome (the buttons, which change on a click or under the
+    mouse) and over it the live artists, which follow the selection.
+
+    Putting a frame on the screen is what takes the time (40 to 60 ms with
+    Tk), so inside ``events()`` an update only notes that the figure changed
+    and one frame is drawn when the pending events are handled: a held arrow
+    key skips frames instead of running behind."""
+
+    def __init__(self, canvas, chrome, artists):
         self.canvas = canvas
+        self.chrome = list(chrome)
         self.artists = list(artists)
-        self._bg = None
-        for a in self.artists:
+        self._bg = self._bg_chrome = None
+        self._defer = 0
+        self._pending = None            # None, "live" or "chrome"
+        self._timer = canvas.new_timer(interval=1)
+        self._timer.single_shot = True
+        self._timer.add_callback(self._render_pending)
+        for a in self.chrome + self.artists:
             a.set_animated(True)
         canvas.mpl_connect("draw_event", self._on_draw)
+
+    def _draw(self, artists):
+        fig = self.canvas.figure
+        for a in artists:
+            fig.draw_artist(a)
+
+    def _compose(self):
+        self._draw(self.chrome)
+        self._bg_chrome = self.canvas.copy_from_bbox(self.canvas.figure.bbox)
+        self._draw(self.artists)
 
     def _on_draw(self, event):
         # A full draw just finished without the animated artists. Cache the
         # result and paint them on top so they show in the final image.
         self._bg = self.canvas.copy_from_bbox(self.canvas.figure.bbox)
-        self._draw_artists()
+        self._compose()
 
-    def _draw_artists(self):
-        fig = self.canvas.figure
-        for a in self.artists:
-            fig.draw_artist(a)
+    @contextmanager
+    def events(self):
+        """While a GUI event is handled: updates wait for the next frame."""
+        self._defer += 1
+        try:
+            yield
+        finally:
+            self._defer -= 1
 
-    def update(self):
+    def update(self, chrome=False):
+        """Show the animated artists as they are now; ``chrome`` if those of
+        the lower layer changed too."""
+        if self._bg is None or not self.canvas.supports_blit:
+            self.canvas.draw_idle()
+        elif self._defer:
+            if self._pending is None:
+                self._timer.start()
+            self._pending = "chrome" if chrome or self._pending == "chrome" else "live"
+        else:
+            self._render(chrome)
+            self.canvas.flush_events()
+
+    def _render_pending(self):
+        pending, self._pending = self._pending, None
+        if pending is not None and self._bg is not None:
+            self._render(pending == "chrome")
+
+    def _render(self, chrome):
         canvas = self.canvas
-        if self._bg is None or not canvas.supports_blit:
-            canvas.draw_idle()
-            return
-        canvas.restore_region(self._bg)
-        self._draw_artists()
+        if chrome:
+            canvas.restore_region(self._bg)
+            self._compose()
+        else:
+            canvas.restore_region(self._bg_chrome)
+            self._draw(self.artists)
         canvas.blit(canvas.figure.bbox)
-        canvas.flush_events()
+
+
+class _Button:
+    """A rounded button drawn on the figure, placed in inches from the lower
+    left corner. ``flat`` buttons have a face only when active or under the
+    mouse; ``hint`` is the key that does the same, shown on the right."""
+
+    def __init__(self, viewer, label, action, hint=None, flat=False, size=9):
+        fig = viewer.fig
+        self.viewer, self.action, self.flat = viewer, action, flat
+        self.active = self.hover = False
+        self.enabled = True
+        self.patch = FancyBboxPatch((0, 0), 1, 1, boxstyle=_ROUND, transform=fig.dpi_scale_trans, lw=0.8)
+        fig.add_artist(self.patch)
+        text = dict(transform=fig.dpi_scale_trans, va="center_baseline", fontfamily=viewer.font)
+        self.text = fig.text(0, 0, label, fontsize=size, ha="center" if flat else "left", **text)
+        self.hint = fig.text(0, 0, hint, fontsize=7, ha="right", **text) if hint else None
+        self.artists = [a for a in (self.patch, self.text, self.hint) if a is not None]
+        self.restyle()
+
+    def place(self, x, y, w, h):
+        self.patch.set_bounds(x, y, w, h)
+        self.text.set_position((x + w / 2 if self.flat else x + 0.14, y + h / 2))
+        if self.hint:
+            self.hint.set_position((x + w - 0.14, y + h / 2))
+
+    def hit(self, event):
+        return self.enabled and self.patch.contains(event)[0]
+
+    def restyle(self):
+        face, edge = ("none", "none") if self.flat else (_PANEL, _BUTTON_EDGE)
+        text, hint = _TEXT, _MUTED
+        if not self.enabled:
+            text = hint = _FAINT
+        elif self.active:
+            face = edge = _ACCENT
+            text = hint = _ON_ACCENT
+        elif self.hover:
+            face = _HOVER
+        self.patch.set(facecolor=face, edgecolor=edge)
+        self.text.set_color(text)
+        if self.hint:
+            self.hint.set_color(hint)
+
+
+class _Stepper:
+    """‹ text › : a button either side of a text that says where one is."""
+
+    def __init__(self, viewer, back, forward):
+        fig = viewer.fig
+        self.track = FancyBboxPatch((0, 0), 1, 1, boxstyle=_ROUND, transform=fig.dpi_scale_trans, lw=0.8,
+                                    facecolor=_TRACK, edgecolor=_BUTTON_EDGE)
+        fig.add_artist(self.track)
+        self.back = _Button(viewer, "‹", back, flat=True, size=13)
+        self.forward = _Button(viewer, "›", forward, flat=True, size=13)
+        self.buttons = [self.back, self.forward]
+        self.text = fig.text(0, 0, "", transform=fig.dpi_scale_trans, ha="center", va="center_baseline",
+                             fontsize=9, fontfamily=viewer.font)
+
+    def place(self, x, y, w, h):
+        self.track.set_bounds(x, y, w, h)
+        self.back.place(x, y, h, h)
+        self.forward.place(x + w - h, y, h, h)
+        self.text.set_position((x + w / 2, y + h / 2))
+
+    def set(self, text, enabled=True):
+        self.text.set_text(text)
+        self.text.set_color(_TEXT if enabled else _FAINT)
+        for b in self.buttons:
+            b.enabled = enabled
+            b.restyle()
+
+
+class _Row:
+    """A line of the readout: the name on the left, the value on the right."""
+
+    def __init__(self, viewer, name):
+        fig = viewer.fig
+        text = dict(transform=fig.dpi_scale_trans, va="center_baseline", fontfamily=viewer.font)
+        self.name = name
+        self.label = fig.text(0, 0, name, color=_MUTED, fontsize=8.5, **text)
+        self.value = fig.text(0, 0, "", color=_TEXT, fontsize=9.5, fontweight="bold", ha="right", **text)
+
+    def place(self, x0, x1, y):
+        self.label.set_position((x0, y))
+        self.value.set_position((x1, y))
+
+    def remove(self):
+        self.label.remove()
+        self.value.remove()
+
+
+def _robust_range(values):
+    """A range around the median that holds the bulk of ``values`` (nan are
+    ignored): six robust standard deviations either side."""
+    v = values[np.isfinite(values)]
+    if len(v) == 0:
+        return 0.0, 1.0
+    med = float(np.median(v))
+    spread = 6 * 1.4826 * float(np.median(np.abs(v - med)))
+    if spread == 0:
+        spread = max(float(np.abs(v - med).max()), abs(med) * 0.01, 1e-6)
+    return med - spread, med + spread
+
+
+def _number(value):
+    """A count or a fit parameter as text."""
+    value = float(value)
+    return str(int(value)) if value.is_integer() and abs(value) < 1e15 else f"{value:.5g}"
 
 
 def _ascending(data, thr):
@@ -122,13 +305,14 @@ class ThrScanViewer:
     ylabel : str
         Name of the scanned quantity for the axis and readout.
     title : str, optional
-        Figure title.
+        Title, at the top of the side bar; lines after the first are set
+        smaller.
     log : bool
         Start with counts on a log scale.
     """
 
     def __init__(self, data, smin, smax, sstep, *, vmax=None, cmap="viridis",
-                 block=BLOCK, figsize=(8, 7), ylabel="Threshold", title=None,
+                 block=BLOCK, figsize=FIGSIZE, ylabel="Threshold", title=None,
                  log=False):
         data = np.asarray(data)
         if data.ndim != 2:
@@ -149,18 +333,21 @@ class ThrScanViewer:
         self.row = nrow // 2
         self.vmin = 0.0
         self.vmax = float(vmax) if vmax is not None else self._default_vmax()
+        self.log = False
         self._fit = None
         self._fit_model = None
-        self._fit_label = None
         self._masked = np.zeros(ncol, dtype=bool)
         self._nofit = np.array([], dtype=int)      # channels without a fit, in order
         self._ticks = None
+        self._strips = []                          # (axes, cursor line) of the fit parameter strips
+        self._fit_rows = []                        # readout of the fit of the selected channel
+        self._hover = None                         # the button under the mouse
+        self._dragging = False
         if self.vmax <= self.vmin:
             raise ValueError("vmax must be positive")
 
         _free_keys()
         self._build(cmap, block, figsize, title)
-        self.log = False
         if log:
             self.set_log(True)
         self._refresh_selection()
@@ -175,15 +362,21 @@ class ThrScanViewer:
             v = float(self.data.max())
         return max(v, 1.0)
 
+    def _style(self, ax):
+        ax.set_facecolor(_PANEL)
+        for spine in ax.spines.values():
+            spine.set(color=_EDGE, linewidth=0.8)
+        ax.tick_params(which="both", colors=_MUTED, labelsize=8, length=3, width=0.6, labelfontfamily=self.font)
+        for label in (ax.xaxis.label, ax.yaxis.label):
+            label.set(color=_MUTED, fontsize=8.5, fontfamily=self.font)
+
     def _build(self, cmap, block, figsize, title):
-        fig = plt.figure(figsize=figsize)
-        gs = fig.add_gridspec(8, 8, hspace=0, wspace=0,     # a title gets the room of two lines
-                              left=0.09, right=0.90, bottom=0.08, top=0.86 if title else 0.92)
-        ax = fig.add_subplot(gs[:5, 3:])
-        axc = fig.add_subplot(gs[:5, :3], sharey=ax)   # counts vs step, one channel
-        axt = fig.add_subplot(gs[5:, 3:], sharex=ax)   # counts vs channel, one step
-        cax = fig.add_subplot(gs[5:, 1])
-        self.fig, self.ax, self.axc, self.axt, self.cax = fig, ax, axc, axt, cax
+        self.font = _font()
+        fig = self.fig = plt.figure(figsize=figsize, facecolor=_BG)
+        ax = self.ax = fig.add_axes([0.5, 0.4, 0.4, 0.4])                 # all placed by _layout
+        axc = self.axc = fig.add_axes([0.3, 0.4, 0.2, 0.4], sharey=ax)    # counts vs step, one channel
+        axt = self.axt = fig.add_axes([0.5, 0.1, 0.4, 0.3], sharex=ax)    # counts vs channel, one step
+        cax = self.cax = fig.add_axes([0.05, 0.1, 0.2, 0.02])
 
         half = self.step / 2
         self._xfull = (-0.5, self.ncol - 0.5)
@@ -191,12 +384,13 @@ class ThrScanViewer:
         self.im = ax.imshow(self.data, aspect="auto", origin="lower", cmap=cmap,
                             extent=self._xfull + self._yfull,
                             vmin=self.vmin, vmax=self.vmax)
-        ax.tick_params(labelbottom=False, labelleft=False)
         for b in range(block, self.ncol, block):
             ax.axvline(b - 0.5, color="w", lw=0.5, alpha=0.4)
-
-        axc.xaxis.tick_top()
-        axc.xaxis.set_label_position("top")
+        for a in (ax, axc, axt):
+            self._style(a)
+        ax.tick_params(labelbottom=False, labelleft=False, length=0)
+        for a in (axc, axt):
+            a.grid(True, color=_EDGE, lw=0.5, alpha=0.6)
         axc.set_xlabel("Counts")
         axc.set_ylabel(self.ylabel)
         axt.yaxis.tick_right()
@@ -204,16 +398,11 @@ class ThrScanViewer:
         axt.set_xlabel("Channel")
         axt.set_ylabel("Counts")
 
-        self.cbar = fig.colorbar(self.im, cax=cax)
+        self.cbar = fig.colorbar(self.im, cax=cax, orientation="horizontal")
         self.cbar.set_label("Counts")
-        cax.set_box_aspect(8)
-        self._check_ax = fig.add_subplot(gs[5, 0])
-        for spine in self._check_ax.spines.values():
-            spine.set_visible(False)
-        self._check = CheckButtons(self._check_ax, ["log"], [False])
-        self._check.on_clicked(lambda label: self.set_log(self._check.get_status()[0]))
-        if title:
-            fig.suptitle(title, fontsize=10)
+        self.cbar.outline.set(edgecolor=_EDGE, linewidth=0.8)
+        self._style(cax)
+        cax.tick_params(labelsize=7.5)
 
         y0 = self.thr[self.row]
         (self._line_c,) = axc.plot([], [], **_POINTS)
@@ -223,23 +412,174 @@ class ThrScanViewer:
         self._hline = ax.axhline(y0, **_CURSOR)
         self._mark_c = axc.axhline(y0, **_CURSOR)
         self._mark_t = axt.axvline(self.channel, **_CURSOR)
-        self._readout = ax.set_title("", fontsize=10)
+        self._lines = [self._line_c, self._line_fit, self._line_t, self._vline, self._hline,
+                       self._mark_c, self._mark_t]
 
         ax.set_xlim(*self._xfull)
         ax.set_ylim(*self._yfull)
+        axc.xaxis.set_major_locator(MaxNLocator(4))
         axc.set_xlim(self.vmin, self.vmax)
         axt.set_ylim(self.vmin, self.vmax)
 
-        self._blit = _BlitManager(fig.canvas, [
-            self._line_c, self._line_fit, self._line_t, self._vline, self._hline,
-            self._mark_c, self._mark_t, self._readout])
-        fig.canvas.mpl_connect("button_press_event", self._on_click)
-        fig.canvas.mpl_connect("scroll_event", self._on_scroll)
-        fig.canvas.mpl_connect("key_press_event", self._on_key)
+        self._build_side(title)
+        self._blit = _Blit(fig.canvas, [a for b in self._buttons for a in b.artists], self._live())
+        self._layout()
+        canvas = fig.canvas
+        canvas.mpl_connect("resize_event", lambda event: self._layout())
+        canvas.mpl_connect("button_press_event", self._on_click)
+        canvas.mpl_connect("button_release_event", self._on_release)
+        canvas.mpl_connect("motion_notify_event", self._on_motion)
+        canvas.mpl_connect("figure_leave_event", lambda event: self._set_hover(None))
+        canvas.mpl_connect("scroll_event", self._on_scroll)
+        canvas.mpl_connect("key_press_event", self._on_key)
         # The channel curve is reduced to the visible pixels, so rebuild it
         # when the view or the panel size changes.
         ax.callbacks.connect("xlim_changed", lambda ax: self._refresh_selection())
-        fig.canvas.mpl_connect("resize_event", lambda event: self._refresh_selection())
+        canvas.mpl_connect("resize_event", lambda event: self._refresh_selection())
+        axc.callbacks.connect("xlim_changed", lambda ax: self._align_count_ticks())
+
+    def _build_side(self, title):
+        """The side bar: title, readout, buttons; the colour bar is its foot."""
+        fig = self.fig
+        text = dict(transform=fig.dpi_scale_trans, fontfamily=self.font)
+        self._side = FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.1",
+                                    transform=fig.dpi_scale_trans, facecolor=_PANEL, edgecolor=_EDGE, lw=0.8,
+                                    zorder=-1)                             # under the colour bar
+        fig.add_artist(self._side)
+        first, _, rest = (title or "").partition("\n")
+        self._title = fig.text(0, 0, first, color=_TEXT, fontsize=10.5, fontweight="bold", va="top",
+                               linespacing=1.3, **text)
+        self._subtitle = fig.text(0, 0, rest, color=_MUTED, fontsize=8.5, va="top", linespacing=1.3, **text)
+        for t in (self._title, self._subtitle):
+            self._wrap(t, SIDE_WIDTH - 0.4)
+        self._heads = {name: fig.text(0, 0, name.upper(), color=_MUTED, fontsize=6.5, fontweight="bold",
+                                      va="center_baseline", **text)
+                       for name in ("Selection", "Fit", "View", "Jump to")}
+        self._heads["Fit"].set_visible(False)
+        self._rows = [_Row(self, name) for name in ("Channel", "Module / channel", self.ylabel, "Counts")]
+        self.buttons = {"log": _Button(self, "Log scale", lambda: self.set_log(not self.log), hint="L"),
+                        "fit": _Button(self, "Fit panels to curves", self.fit_panels, hint="A"),
+                        "reset": _Button(self, "Reset range", self.set_clim, hint="Shift A")}
+        self.steppers = {"nofit": _Stepper(self, lambda: self._step_nofit(-1), lambda: self._step_nofit(1)),
+                         "module": _Stepper(self, lambda: self._step_module(-1), lambda: self._step_module(1))}
+        self.steppers["nofit"].set("No fit", False)
+        self._buttons = list(self.buttons.values()) + [b for s in self.steppers.values() for b in s.buttons]
+
+    def _wrap(self, text, width):
+        """Break the lines of a Text that are wider than ``width`` inches:
+        at a space where there is one, else after _ - / or . as in a file
+        name, else where the line is full."""
+        renderer = getattr(self.fig.canvas, "get_renderer", self.fig._get_renderer)()
+
+        def fits(s):
+            text.set_text(s)
+            return text.get_window_extent(renderer).width <= width * self.fig.dpi
+
+        lines = []
+        for paragraph in text.get_text().split("\n"):
+            line = ""
+            for piece in re.findall(r"\s+|[^\s_\-/.]+[_\-/.]*|[_\-/.]+", paragraph):
+                if fits((line + piece).rstrip()):
+                    line += piece
+                    continue
+                if line.strip():
+                    lines.append(line.rstrip())
+                line = piece.lstrip()
+                while len(line) > 1 and not fits(line):          # a piece longer than a line
+                    n = next(n for n in range(len(line) - 1, 0, -1) if n == 1 or fits(line[:n]))
+                    lines.append(line[:n])
+                    line = line[n:]
+            lines.append(line.rstrip())
+        text.set_text("\n".join(lines))
+
+    def _live(self):
+        """The artists that change with the selection."""
+        return (self._lines + [cursor for _, cursor in self._strips]
+                + [row.value for row in self._rows + self._fit_rows]
+                + [s.text for s in self.steppers.values()])
+
+    # ------------------------------------------------------------ layout
+    def _place(self, ax, x, y, w, h):
+        W, H = self.fig.get_size_inches()
+        ax.set_position([x / W, y / H, max(w, 0.2) / W, max(h, 0.2) / H])
+
+    def _layout(self):
+        """Everything in its place for the size of the figure, in inches."""
+        W, H = self.fig.get_size_inches()
+        m = 0.15
+        self._side.set_bounds(m, m, SIDE_WIDTH, H - 2 * m)
+        x0, x1 = m + 0.2, m + SIDE_WIDTH - 0.2
+        y = H - m - 0.22
+        for text in (self._title, self._subtitle):
+            text.set_position((x0, y))
+            if text.get_text():
+                y -= 0.2 * (text.get_text().count("\n") + 1) + 0.08
+        foot = m + 1.3                                 # the colour bar with its ticks and label
+        # the rows move together when the window is too low for them
+        k = float(np.clip((y - foot) / self._flow(x0, x1, 0.0, 1.0, place=False), 0.55, 1.0))
+        self._flow(x0, x1, y, k)
+        self._place(self.cax, x0, m + 0.6, x1 - x0, 0.12)
+
+        # the panels: the side ones keep a share within limits, the image has the rest
+        px0, px1, py0, py1 = m + SIDE_WIDTH + 0.85, W - 0.8, 0.55, H - 0.25
+        wl = float(np.clip(0.27 * (px1 - px0), 1.4, 3.2))
+        hb = float(np.clip(0.27 * (py1 - py0), 1.1, 2.4))
+        n = len(self._strips)
+        ix0, iy0, iy1 = px0 + wl, py0 + hb, py1 - n * STRIP_HEIGHT
+        self._place(self.ax, ix0, iy0, px1 - ix0, iy1 - iy0)
+        self._place(self.axc, px0, iy0, wl, iy1 - iy0)
+        self._place(self.axt, ix0, py0, px1 - ix0, hb)
+        for i, (sax, _) in enumerate(self._strips):
+            self._place(sax, ix0, iy1 + (n - 1 - i) * STRIP_HEIGHT, px1 - ix0, STRIP_HEIGHT)
+        self._align_count_ticks()
+
+    def _flow(self, x0, x1, y, k, place=True):
+        """Put the rows of the side bar below ``y``, ``k`` times their
+        natural distance apart; returns the height they take."""
+        top = y
+
+        def head(name, before):
+            nonlocal y
+            y -= before * k
+            if place:
+                self._heads[name].set_position((x0, y))
+            y -= 0.26 * k
+
+        def rows(items):
+            nonlocal y
+            for row in items:
+                if place:
+                    row.place(x0, x1, y)
+                y -= 0.225 * k
+
+        def boxes(items):
+            nonlocal y
+            y += 0.09 * k
+            for item in items:
+                y -= 0.34 * k
+                if place:
+                    item.place(x0, y, x1 - x0, 0.3 * k)
+
+        head("Selection", 0.3)
+        rows(self._rows)
+        if self._fit_rows:
+            head("Fit", 0.12)
+            rows(self._fit_rows)
+        head("View", 0.12)
+        boxes(self.buttons.values())
+        head("Jump to", 0.3)
+        boxes(self.steppers.values())
+        return top - y
+
+    def _align_count_ticks(self):
+        """The tick label at the right end of the counts axis ends at its
+        tick: centred it would run under the bottom panel."""
+        axis = self.axc.xaxis
+        tr = axis.get_transform()
+        a, b = tr.transform(np.asarray(self.axc.get_xlim(), dtype=float))
+        locs = axis.get_majorticklocs()
+        for tick, loc in zip(axis.get_major_ticks(len(locs)), tr.transform(np.asarray(locs, dtype=float))):
+            tick.label1.set_ha("right" if (loc - a) / (b - a) > 0.93 else "center")
 
     # ------------------------------------------------------------ public API
     def show(self):
@@ -259,18 +599,27 @@ class ThrScanViewer:
         if draw:
             self._blit.update()
 
-    def set_fit(self, params, model, label=None, masked=None):
-        """Attach per-channel fit results to draw in the channel panel.
+    @property
+    def readout(self):
+        """What the side bar says about the selection, {name: text}: the
+        channel and step, and after ``set_fit`` the fit of the channel."""
+        return {row.name: row.value.get_text() for row in self._rows + self._fit_rows}
+
+    def set_fit(self, params, model, masked=None):
+        """Attach per-channel fit results.
 
         ``params`` is a structured array with one record per channel and at
         least the fields ``flex`` (0 means no fit), ``lo`` and ``hi`` (the
         threshold range the fit used). ``model(thresholds, params[ch])``
-        returns the fitted counts. ``label(params[ch])`` gives the text for
-        the readout; by default flex and, when present, noise are shown.
+        returns the fitted counts.
 
-        The channels without a fit get a red tick on the top edge of the
-        image and are the stops of the n / N keys. ``masked`` (one bool per
-        channel) are channels left out on purpose: they are not marked."""
+        The channel panel draws the fitted curve of the selected channel and
+        the side bar lists every field of its record (``lo`` and ``hi`` as
+        the range). The fields in STRIP_FIELDS get a strip above the image
+        with the value of every channel. The channels without a fit get a
+        red tick on the top edge of the image and are the stops of the
+        n / N keys. ``masked`` (one bool per channel) are channels left out
+        on purpose: they are not marked."""
         params = np.asarray(params)
         if params.shape != (self.ncol,):
             raise ValueError(f"fit parameters for {params.shape} channels, viewer has {self.ncol}")
@@ -278,25 +627,58 @@ class ThrScanViewer:
         for name in ("flex", "lo", "hi"):
             if name not in names:
                 raise ValueError(f"fit parameters need a field '{name}'")
-        self._fit, self._fit_model, self._fit_label = params, model, label
-        self._masked = np.zeros(self.ncol, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
-        if self._masked.shape != (self.ncol,):
-            raise ValueError(f"mask for {self._masked.shape} channels, viewer has {self.ncol}")
+        masked = np.zeros(self.ncol, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
+        if masked.shape != (self.ncol,):
+            raise ValueError(f"mask for {masked.shape} channels, viewer has {self.ncol}")
+        self._fit, self._fit_model, self._masked = params, model, masked
         self._nofit = np.flatnonzero(~(params["flex"] > 0) & ~self._masked)
         if self._ticks is not None:
             self._ticks.remove()
         self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
                                      color="red", lw=0.8)
+        self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
+        self._build_fit_rows()
+        self._build_strips()
+        self._blit.artists = self._live()
+        for a in self._blit.artists:
+            a.set_animated(True)
+        self._layout()
         self._refresh_selection()
-        self.fig.canvas.draw()          # the ticks are part of the cached background
+        self.fig.canvas.draw()          # the ticks and strips are part of the cached background
 
-    def _fit_text(self, p):
-        if self._fit_label is not None:
-            return self._fit_label(p)
-        text = f"fit: flex {p['flex']:.1f}"
-        if "noise" in p.dtype.names:
-            text += f", noise {p['noise']:.1f}"
-        return text
+    def _build_fit_rows(self):
+        """A row of the readout for every field of the fit; the two ends of
+        the fitted range share the last one."""
+        for row in self._fit_rows:
+            row.remove()
+        self._fit_rows = [_Row(self, name) for name in self._fit.dtype.names if name not in ("lo", "hi")]
+        self._fit_rows.append(_Row(self, "range"))
+        self._heads["Fit"].set_visible(True)
+
+    def _build_strips(self):
+        """One strip above the image for each of STRIP_FIELDS the fit has:
+        the parameter of every fitted channel. The image and the channel
+        panel give up the room."""
+        for sax, _ in self._strips:
+            sax.remove()
+        self._strips = []
+        fitted = self._fit["flex"] > 0
+        for name in (n for n in STRIP_FIELDS if n in self._fit.dtype.names):
+            sax = self.fig.add_axes([0.5, 0.9, 0.4, 0.02], sharex=self.ax)       # placed by _layout
+            self._style(sax)
+            values = np.where(fitted, self._fit[name], np.nan)
+            lo, hi = _robust_range(values)
+            sax.plot(self.chans, np.clip(values, lo, hi), **_STRIP)
+            pad = 0.08 * (hi - lo)
+            sax.set_ylim(lo - pad, hi + pad)
+            for b in range(self.block, self.ncol, self.block):
+                sax.axvline(b - 0.5, color=_EDGE, lw=0.6)
+            sax.tick_params(labelbottom=False, bottom=False, labelsize=7, length=2)
+            sax.yaxis.tick_right()
+            sax.yaxis.set_major_locator(MaxNLocator(2))
+            sax.text(-0.008, 0.5, name, transform=sax.transAxes, ha="right", va="center", fontsize=8,
+                     color=_MUTED, fontfamily=self.font)
+            self._strips.append((sax, sax.axvline(self.channel, **_CURSOR)))
 
     def set_clim(self, vmin=None, vmax=None):
         """Set the colour limits; the side panels use the same count range."""
@@ -320,13 +702,12 @@ class ThrScanViewer:
         else:
             self.im.set_norm(Normalize(vmin=self.vmin, vmax=self.vmax))
             self.axc.set_xscale("linear")
+            self.axc.xaxis.set_major_locator(MaxNLocator(4))
             self.axt.set_yscale("linear")
         self.axc.set_xlim(self.vmin, self.vmax)
         self.axt.set_ylim(self.vmin, self.vmax)
-        if self._check.get_status()[0] != self.log:
-            self._check.eventson = False
-            self._check.set_active(0)
-            self._check.eventson = True
+        self.buttons["log"].active = self.log
+        self.buttons["log"].restyle()
         self.fig.canvas.draw_idle()
 
     def fit_panels(self):
@@ -390,33 +771,80 @@ class ThrScanViewer:
         self._line_t.set_data(*self._channel_curve())
         self._vline.set_xdata([ch, ch])
         self._mark_t.set_xdata([ch, ch])
+        for _, cursor in self._strips:
+            cursor.set_xdata([ch, ch])
         self._hline.set_ydata([y, y])
         self._mark_c.set_ydata([y, y])
-        text = f"channel {ch}    {self.ylabel.lower()} {y:g}    counts {self.data[r, ch]}"
+        module = ch // self.block
+        for row, text in zip(self._rows, (f"{ch}", f"{module} / {ch % self.block}", f"{y:g}",
+                                          _number(self.data[r, ch]))):
+            row.value.set_text(text)
+        self.steppers["module"].set(f"Module {module}", self.ncol > self.block)
         if self._fit is not None:
-            p = self._fit[ch]
-            if p["flex"] > 0:
-                grid = np.arange(p["lo"], p["hi"] + self.step / 8, self.step / 4)
-                self._line_fit.set_data(self._fit_model(grid, p), grid)
-                text += "\n" + self._fit_text(p)
-            else:
-                self._line_fit.set_data([], [])
-                text += ("\nmasked" if self._masked[ch] else
-                         f"\nno fit ({len(self._nofit)} of {self.ncol} channels without fit)")
-        self._readout.set_text(text)
+            self._refresh_fit(self._fit[ch], self._masked[ch])
 
-    def _on_click(self, event):
-        if event.button != MouseButton.LEFT or event.inaxes is None:
+    def _refresh_fit(self, p, masked):
+        """The fitted curve and the fit rows of the readout for the record
+        ``p`` of the selected channel; without a fit the first row says so."""
+        fitted = p["flex"] > 0
+        if fitted:
+            grid = np.arange(p["lo"], p["hi"] + self.step / 8, self.step / 4)
+            self._line_fit.set_data(self._fit_model(grid, p), grid)
+        else:
+            self._line_fit.set_data([], [])
+        for i, row in enumerate(self._fit_rows):
+            if fitted:
+                text = f"{_number(p['lo'])} – {_number(p['hi'])}" if row.name == "range" else _number(p[row.name])
+            else:
+                text = ("masked" if masked else "no fit") if i == 0 else "–"
+            row.value.set_text(text)
+            row.value.set_color(_TEXT if fitted or i else _RED)
+
+    # ------------------------------------------------------------ mouse and keys
+    def _set_hover(self, button):
+        """Light up the button under the mouse."""
+        if button is self._hover:
             return
-        if self.fig.canvas.widgetlock.locked():   # toolbar pan or zoom active
-            return
+        for b, on in ((self._hover, False), (button, True)):
+            if b is not None:
+                b.hover = on
+                b.restyle()
+        self._hover = button
+        self.fig.canvas.set_cursor(Cursors.HAND if button is not None else Cursors.POINTER)
+        self._blit.update(chrome=True)
+
+    def _select_at(self, event):
+        """Select what is under the mouse, if it is another channel or step."""
         channel = row = None
-        if event.inaxes in (self.ax, self.axt):
-            channel = round(event.xdata)
+        if event.inaxes in (self.ax, self.axt, *(sax for sax, _ in self._strips)):
+            channel = int(np.clip(round(event.xdata), 0, self.ncol - 1))
         if event.inaxes in (self.ax, self.axc):
             row = self._row_of(event.ydata)
-        if channel is not None or row is not None:
-            self.select(channel=channel, row=row)
+        if channel in (None, self.channel) and row in (None, self.row):
+            return
+        self.select(channel=channel, row=row)
+
+    def _on_click(self, event):
+        if event.button != MouseButton.LEFT:
+            return
+        with self._blit.events():
+            button = next((b for b in self._buttons if b.hit(event)), None)
+            if button is not None:
+                button.action()
+                self._blit.update(chrome=True)
+            elif event.inaxes is not None and not self.fig.canvas.widgetlock.locked():   # no toolbar pan or zoom
+                self._dragging = True
+                self._select_at(event)
+
+    def _on_release(self, event):
+        self._dragging = False
+
+    def _on_motion(self, event):
+        with self._blit.events():
+            if not self._dragging:
+                self._set_hover(next((b for b in self._buttons if b.hit(event)), None))
+            elif event.inaxes is not None:
+                self._select_at(event)
 
     def _on_scroll(self, event):
         if event.inaxes is None or event.step == 0:
@@ -462,15 +890,25 @@ class ThrScanViewer:
             i = np.searchsorted(self._nofit, self.channel, side="left") - 1
         return int(self._nofit[i % len(self._nofit)])
 
+    def _step_nofit(self, direction):
+        channel = self._next_nofit(direction)
+        if channel is not None:
+            self._jump(channel)
+
+    def _step_module(self, direction):
+        """The same channel of the next (1) or previous (-1) module."""
+        self._jump((self.channel + direction * self.block) % self.ncol)
+
     def _on_key(self, event):
-        key = event.key or ""
+        with self._blit.events():
+            self._key(event.key or "")
+
+    def _key(self, key):
         if key in ("n", "N"):
-            channel = self._next_nofit(1 if key == "n" else -1)
-            if channel is not None:
-                self._jump(channel)
+            self._step_nofit(1 if key == "n" else -1)
             return
         if key in ("m", "M"):
-            self._jump((self.channel + (self.block if key == "m" else -self.block)) % self.ncol)
+            self._step_module(1 if key == "m" else -1)
             return
         n = 10 if key.startswith("shift+") else 1
         key = key.removeprefix("shift+")
