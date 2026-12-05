@@ -83,8 +83,8 @@ _CURVE = dict(color=_ACCENT, lw=0.9)
 _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
 _FIT = dict(color="#f08c00", lw=1.4)
 _CHOSEN = "#f08c00"
-_TRACE = dict(color="white", linestyle="none", marker="o", markersize=1.6, markeredgewidth=0)
-_TRACE_ALPHA = 0.5       # the white dots of set_chosen and set_reached: the image shows through
+_TRACE = dict(color="white", alpha=0.5, linestyle="none", marker="o", markersize=1.6,     # the image shows through
+              markeredgewidth=0)
 _RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
              markeredgewidth=1.6)
 _ROUND = "round,pad=0,rounding_size=0.07"
@@ -648,7 +648,7 @@ class ThrScanViewer:
             row.remove()
         self._chosen, self._chosen_target, self._chosen_cut = values, given.get("target"), given.get("cut")
         ax, axc = self.ax, self.axc
-        (self._chosen_trace,) = ax.plot(self.chans, values, alpha=_TRACE_ALPHA, **_TRACE)
+        (self._chosen_trace,) = ax.plot(self.chans, values, **_TRACE)
         (self._chosen_ring,) = ax.plot([], [], **_RING)
         self._chosen_h = axc.axhline(0, color=_CHOSEN, lw=1.1)
         (self._chosen_point,) = axc.plot([], [], **_RING)
@@ -729,7 +729,7 @@ class ThrScanViewer:
         ax, axc = self.ax, self.axc
         red = dict(color=_RED, linestyle="none", markeredgewidth=0)
         self._reached_marks = [
-            ax.plot(self.chans[ok], values[ok], alpha=_TRACE_ALPHA, **_TRACE)[0],
+            ax.plot(self.chans[ok], values[ok], **_TRACE)[0],
             ax.plot(self.chans[below], values[below], marker="o", markersize=3.6, **red)[0],
             ax.plot(self.chans[never], values[never], marker="|", markersize=9, **{**red, "markeredgewidth": 1.4})[0]]
         edges = np.minimum(np.arange(nblock + 1) * self.block, self.ncol) - 0.5
