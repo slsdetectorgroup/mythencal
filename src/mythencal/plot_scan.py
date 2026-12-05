@@ -19,12 +19,15 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
     a / A             fit the side panels to the selected curves / back to the colour limits
     l                 counts on a log scale (image, side panels and colour bar)
     t                 show or hide the chosen values on the image (after set_chosen)
+    i                 show or hide the inflection points on the image (after set_fit)
     toolbar           pan and zoom as usual, all panels follow
 
 After ``set_fit`` the channel panel also draws the fitted curve of the
 selected channel over the threshold range the fit used, the side bar lists
 every parameter of its fit, and the channels without a fit have a red tick
-on the top edge of the image.
+on the top edge of the image. The i key and a button of the side bar draw
+the inflection point (flex) of every fitted channel on the image as a white
+trace.
 
 After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the
 image has the chosen scan value of every channel as a white trace and a ring
@@ -331,6 +334,8 @@ class ThrScanViewer:
         self._masked = np.zeros(ncol, dtype=bool)
         self._nofit = np.array([], dtype=int)      # channels without a fit, in order
         self._ticks = None
+        self._flex_trace = None                    # the inflection points on the image
+        self.show_flex = False
         self._fit_rows = []                        # readout of the fit of the selected channel
         self._chosen = None                        # scan value chosen for every channel
         self._chosen_target = self._chosen_cut = None
@@ -676,7 +681,9 @@ class ThrScanViewer:
 
         The channel panel draws the fitted curve of the selected channel and
         the side bar lists every field of its record (``lo`` and ``hi`` as
-        the range). The channels without a fit get a red tick on the top
+        the range). A button of the side bar and the i key draw ``flex`` of
+        every fitted channel on the image; ``show_flex`` says whether they
+        are shown. The channels without a fit get a red tick on the top
         edge of the image and are the stops of the n / N keys. ``masked``
         (one bool per channel) are channels left out on purpose: they are
         not marked."""
@@ -697,6 +704,19 @@ class ThrScanViewer:
         self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
                                      color="red", lw=0.8)
         self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
+        if self._flex_trace is not None:
+            self._flex_trace.remove()
+        (self._flex_trace,) = self.ax.plot(self.chans, np.where(params["flex"] > 0, params["flex"], np.nan),
+                                           visible=self.show_flex, **_TRACE)
+        if "flex" not in self.buttons:
+            button = _Button(self, "Inflection point", lambda: self.set_show_flex(not self.show_flex), hint="I")
+            button.active = self.show_flex
+            button.restyle()
+            self.buttons["flex"] = button
+            self._buttons.append(button)
+            self._blit.chrome += button.artists
+            for a in button.artists:
+                a.set_animated(True)
         self._build_fit_rows()
         self._blit.artists = self._live()
         for a in self._blit.artists:
@@ -704,6 +724,17 @@ class ThrScanViewer:
         self._layout()
         self._refresh_selection()
         self.fig.canvas.draw()          # the ticks are part of the cached background
+
+    def set_show_flex(self, on=True):
+        """Show or hide the inflection point of every fitted channel on the
+        image."""
+        self.show_flex = bool(on)
+        if self._fit is None:
+            return
+        self._flex_trace.set_visible(self.show_flex)
+        self.buttons["flex"].active = self.show_flex
+        self.buttons["flex"].restyle()
+        self.fig.canvas.draw()          # the trace is part of the cached background
 
     def _build_fit_rows(self):
         """A row of the readout for every field of the fit; the two ends of
@@ -980,6 +1011,8 @@ class ThrScanViewer:
             self.set_clim()
         elif key == "l":
             self.set_log(not self.log)
+        elif key == "i" and self._fit is not None:
+            self.set_show_flex(not self.show_flex)
         elif key == "t" and self._chosen is not None:
             self.set_show_chosen(not self.show_chosen)
 

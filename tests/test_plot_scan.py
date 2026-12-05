@@ -529,3 +529,25 @@ def test_chosen_values(data):
     plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
     key(plain, "t")                      # nothing to show
     assert "chosen" not in plain.buttons
+
+
+def test_inflection_points_on_the_image(data):
+    plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
+    key(plain, "i")                      # nothing to show without a fit
+    assert "flex" not in plain.buttons
+    v, params = fitted_viewer(data)
+    trace = v._flex_trace
+    assert not v.show_flex and not trace.get_visible() and not v.buttons["flex"].active
+    y = trace.get_ydata()
+    assert np.isnan(y[[3, 4, 2000]]).all() and y[5] == params["flex"][5]
+    press(v, v.buttons["flex"])
+    assert v.show_flex and trace.get_visible() and v.buttons["flex"].active
+    key(v, "i")
+    assert not trace.get_visible() and not v.buttons["flex"].active
+
+    # another fit: one trace and one button, shown as the last was
+    v.set_show_flex(True)
+    nlines = len(v.ax.lines)
+    v.set_fit(params, lambda th, p: np.zeros(len(th)))
+    assert len(v.ax.lines) == nlines and v._flex_trace.get_visible()
+    assert len([b for b in v._buttons if b is v.buttons["flex"]]) == 1
