@@ -452,6 +452,16 @@ def _title(run, step, what, fig, suptitle=True):
     return title
 
 
+def _module_edges(ax, per_module):
+    """Vertical lines in the style of grid lines on the edges of the modules
+    of a plot against the channel number; ``per_module`` has one row of
+    channels per module."""
+    import matplotlib.pyplot as plt
+    for edge in np.cumsum([0] + [len(c) for c in per_module]):
+        ax.axvline(edge, color=plt.rcParams["grid.color"], linestyle=plt.rcParams["grid.linestyle"],
+                   linewidth=plt.rcParams["grid.linewidth"], alpha=plt.rcParams["grid.alpha"], zorder=0.5)
+
+
 def plot_step(run, step):
     """Figures of one step; returns the scan viewers, which must be kept
     alive for the figures to stay interactive."""
@@ -516,9 +526,7 @@ def plot_step(run, step):
         # left: horizontal grid lines, and vertical lines in the same style
         # on the module boundaries in place of the ones on the ticks
         ax.grid(True, axis="y")
-        for boundary in np.cumsum([0] + [len(c) for c in per_module]):
-            ax.axvline(boundary, color=plt.rcParams["grid.color"], linestyle=plt.rcParams["grid.linestyle"],
-                       linewidth=plt.rcParams["grid.linewidth"], alpha=plt.rcParams["grid.alpha"], zorder=0.5)
+        _module_edges(ax, per_module)
         axh.grid(True)
         _title(run, step, "target counts per channel (model at the target threshold)", fig)
         fig.show()
@@ -528,6 +536,8 @@ def plot_step(run, step):
         ax.plot(np.concatenate(trimbits))
         ax.set_xlabel("Channel")
         ax.set_ylabel("Trimbit")
+        _module_edges(ax, trimbits)
+        ax.set_xlim(0, trimbits.size)
         _title(run, step, "trimbit chosen for every channel", fig)
         fig.show()
         fig1, ax1 = plt.subplots(constrained_layout=True)
