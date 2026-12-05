@@ -332,7 +332,7 @@ def test_channels_without_fit_are_marked_and_stepped_through(data):
     assert sorted(seg[0][0] for seg in v._ticks.get_segments()) == [4, 700, 1289, 2000]
 
 
-# ------------------------------------------------ side bar, parameter strips, layout
+# ------------------------------------------------ side bar, layout
 FIT_DTYPE = [("flex", "f8"), ("noise", "f8"), ("cs", "f8"), ("lo", "f8"), ("hi", "f8")]
 
 
@@ -437,29 +437,13 @@ def test_events_wait_for_one_frame(data):
     assert frames == [False, False]
 
 
-def test_parameter_strips(data):
+def test_fit_leaves_the_panels_as_they_are(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    H = v.fig.get_size_inches()[1]
     height = v.ax.get_position().height
-    assert v._strips == []
     v, params = fitted_viewer(data)
-    assert len(v._strips) == 2                                   # flex and noise; this fit has no ampl
-    assert v.ax.get_position().height == pytest.approx(height - 2 * psc.STRIP_HEIGHT / H)
-    assert v.axc.get_position().height == pytest.approx(height - 2 * psc.STRIP_HEIGHT / H)
-    flex_ax, cursor = v._strips[0]
-    assert flex_ax.get_position().y1 > v._strips[1][0].get_position().y1 > v.ax.get_position().y1
-    y = flex_ax.lines[0].get_ydata()
-    assert np.isnan(y[[3, 4, 2000]]).all() and y[5] == params["flex"][5]
-    lo, hi = flex_ax.get_ylim()
-    assert 1000 < lo and hi < 1100 and y[7] == np.nanmax(y) < hi  # the far value sits on the edge
-
-    click(v, flex_ax, 77.2, 1050)                                 # a click in a strip selects the channel
-    assert v.channel == 77 and cursor.get_xdata()[0] == 77
-    flex_ax.set_xlim(100, 200)                                    # the strips zoom with the image
-    assert v.ax.get_xlim() == (100, 200)
-
-    v.set_fit(params, lambda th, p: np.zeros(len(th)))            # attached again: not twice the strips
-    assert len(v._strips) == 2 and len(v.fig.axes) == 6
+    v.set_fit(params, lambda th, p: np.zeros(len(th)))            # attached again
+    assert len(v.fig.axes) == 4 and v.ax.get_position().height == pytest.approx(height)
+    assert len(v.ax.collections) == 1                             # the ticks of the channels without a fit, once
 
 
 def test_layout_follows_the_figure_size(data):

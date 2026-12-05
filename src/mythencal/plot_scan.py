@@ -24,10 +24,7 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
 After ``set_fit`` the channel panel also draws the fitted curve of the
 selected channel over the threshold range the fit used, the side bar lists
 every parameter of its fit, and the channels without a fit have a red tick
-on the top edge of the image. Above the image are strips with the fitted
-parameters of every channel (flex, noise and ampl, those the fit has); a
-click in a strip selects the channel. Values far from the others are drawn
-on the edge of their strip.
+on the top edge of the image.
 
 After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the
 image has the chosen scan value of every channel as a white trace and a ring
@@ -63,8 +60,6 @@ from matplotlib.patches import FancyBboxPatch
 from matplotlib.ticker import MaxNLocator
 
 BLOCK = 1280  # channels per counter and module
-STRIP_FIELDS = ("flex", "noise", "ampl")     # fit parameters drawn above the image, if the fit has them
-STRIP_HEIGHT = 0.34                          # inches, each
 SIDE_WIDTH = 2.6                             # inches, the side bar
 FIGSIZE = (11.5, 8)
 
@@ -80,7 +75,6 @@ _CHOSEN = "#f08c00"
 _TRACE = dict(color="white", linestyle="none", marker="o", markersize=1.6, markeredgewidth=0)
 _RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
              markeredgewidth=1.6)
-_STRIP = dict(color=_ACCENT, linestyle="none", marker=",")
 _ROUND = "round,pad=0,rounding_size=0.07"
 
 
@@ -258,19 +252,6 @@ class _Row:
         self.value.remove()
 
 
-def _robust_range(values):
-    """A range around the median that holds the bulk of ``values`` (nan are
-    ignored): six robust standard deviations either side."""
-    v = values[np.isfinite(values)]
-    if len(v) == 0:
-        return 0.0, 1.0
-    med = float(np.median(v))
-    spread = 6 * 1.4826 * float(np.median(np.abs(v - med)))
-    if spread == 0:
-        spread = max(float(np.abs(v - med).max()), abs(med) * 0.01, 1e-6)
-    return med - spread, med + spread
-
-
 def _number(value):
     """A count or a fit parameter as text."""
     value = float(value)
@@ -350,7 +331,6 @@ class ThrScanViewer:
         self._masked = np.zeros(ncol, dtype=bool)
         self._nofit = np.array([], dtype=int)      # channels without a fit, in order
         self._ticks = None
-        self._strips = []                          # (axes, cursor line) of the fit parameter strips
         self._fit_rows = []                        # readout of the fit of the selected channel
         self._chosen = None                        # scan value chosen for every channel
         self._chosen_target = self._chosen_cut = None
@@ -512,7 +492,7 @@ class ThrScanViewer:
 
     def _live(self):
         """The artists that change with the selection."""
-        return (self._lines + self._chosen_lines + [cursor for _, cursor in self._strips]
+        return (self._lines + self._chosen_lines
                 + [row.value for row in self._rows + self._fit_rows + self._chosen_rows]
                 + [s.text for s in self.steppers.values()])
 
@@ -542,13 +522,10 @@ class ThrScanViewer:
         px0, px1, py0, py1 = m + SIDE_WIDTH + 0.85, W - 0.8, 0.55, H - 0.25
         wl = float(np.clip(0.27 * (px1 - px0), 1.4, 3.2))
         hb = float(np.clip(0.27 * (py1 - py0), 1.1, 2.4))
-        n = len(self._strips)
-        ix0, iy0, iy1 = px0 + wl, py0 + hb, py1 - n * STRIP_HEIGHT
+        ix0, iy0, iy1 = px0 + wl, py0 + hb, py1
         self._place(self.ax, ix0, iy0, px1 - ix0, iy1 - iy0)
         self._place(self.axc, px0, iy0, wl, iy1 - iy0)
         self._place(self.axt, ix0, py0, px1 - ix0, hb)
-        for i, (sax, _) in enumerate(self._strips):
-            self._place(sax, ix0, iy1 + (n - 1 - i) * STRIP_HEIGHT, px1 - ix0, STRIP_HEIGHT)
         self._align_count_ticks()
 
     def _flow(self, x0, x1, y, k, place=True):
@@ -699,11 +676,10 @@ class ThrScanViewer:
 
         The channel panel draws the fitted curve of the selected channel and
         the side bar lists every field of its record (``lo`` and ``hi`` as
-        the range). The fields in STRIP_FIELDS get a strip above the image
-        with the value of every channel. The channels without a fit get a
-        red tick on the top edge of the image and are the stops of the
-        n / N keys. ``masked`` (one bool per channel) are channels left out
-        on purpose: they are not marked."""
+        the range). The channels without a fit get a red tick on the top
+        edge of the image and are the stops of the n / N keys. ``masked``
+        (one bool per channel) are channels left out on purpose: they are
+        not marked."""
         params = np.asarray(params)
         if params.shape != (self.ncol,):
             raise ValueError(f"fit parameters for {params.shape} channels, viewer has {self.ncol}")
@@ -722,13 +698,12 @@ class ThrScanViewer:
                                      color="red", lw=0.8)
         self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
         self._build_fit_rows()
-        self._build_strips()
         self._blit.artists = self._live()
         for a in self._blit.artists:
             a.set_animated(True)
         self._layout()
         self._refresh_selection()
-        self.fig.canvas.draw()          # the ticks and strips are part of the cached background
+        self.fig.canvas.draw()          # the ticks are part of the cached background
 
     def _build_fit_rows(self):
         """A row of the readout for every field of the fit; the two ends of
@@ -738,31 +713,6 @@ class ThrScanViewer:
         self._fit_rows = [_Row(self, name) for name in self._fit.dtype.names if name not in ("lo", "hi")]
         self._fit_rows.append(_Row(self, "range"))
         self._heads["Fit"].set_visible(True)
-
-    def _build_strips(self):
-        """One strip above the image for each of STRIP_FIELDS the fit has:
-        the parameter of every fitted channel. The image and the channel
-        panel give up the room."""
-        for sax, _ in self._strips:
-            sax.remove()
-        self._strips = []
-        fitted = self._fit["flex"] > 0
-        for name in (n for n in STRIP_FIELDS if n in self._fit.dtype.names):
-            sax = self.fig.add_axes([0.5, 0.9, 0.4, 0.02], sharex=self.ax)       # placed by _layout
-            self._style(sax)
-            values = np.where(fitted, self._fit[name], np.nan)
-            lo, hi = _robust_range(values)
-            sax.plot(self.chans, np.clip(values, lo, hi), **_STRIP)
-            pad = 0.08 * (hi - lo)
-            sax.set_ylim(lo - pad, hi + pad)
-            for b in range(self.block, self.ncol, self.block):
-                sax.axvline(b - 0.5, color=_EDGE, lw=0.6)
-            sax.tick_params(labelbottom=False, bottom=False, labelsize=7, length=2)
-            sax.yaxis.tick_right()
-            sax.yaxis.set_major_locator(MaxNLocator(2))
-            sax.text(-0.008, 0.5, name, transform=sax.transAxes, ha="right", va="center", fontsize=8,
-                     color=_MUTED, fontfamily=self.font)
-            self._strips.append((sax, sax.axvline(self.channel, **_CURSOR)))
 
     def set_clim(self, vmin=None, vmax=None):
         """Set the colour limits; the side panels use the same count range."""
@@ -855,8 +805,6 @@ class ThrScanViewer:
         self._line_t.set_data(*self._channel_curve())
         self._vline.set_xdata([ch, ch])
         self._mark_t.set_xdata([ch, ch])
-        for _, cursor in self._strips:
-            cursor.set_xdata([ch, ch])
         self._hline.set_ydata([y, y])
         self._mark_c.set_ydata([y, y])
         module = ch // self.block
@@ -922,7 +870,7 @@ class ThrScanViewer:
     def _select_at(self, event):
         """Select what is under the mouse, if it is another channel or step."""
         channel = row = None
-        if event.inaxes in (self.ax, self.axt, *(sax for sax, _ in self._strips)):
+        if event.inaxes in (self.ax, self.axt):
             channel = int(np.clip(round(event.xdata), 0, self.ncol - 1))
         if event.inaxes in (self.ax, self.axc):
             row = self._row_of(event.ydata)
