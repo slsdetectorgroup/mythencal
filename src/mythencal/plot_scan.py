@@ -18,6 +18,7 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
     scroll on panel   zoom the channel or threshold range about the cursor
     a / A             fit the side panels to the selected curves / back to the colour limits
     l                 counts on a log scale (image, side panels and colour bar)
+    t                 show or hide the chosen values on the image (after set_chosen)
     toolbar           pan and zoom as usual, all panels follow
 
 After ``set_fit`` the channel panel also draws the fitted curve of the
@@ -27,6 +28,12 @@ on the top edge of the image. Above the image are strips with the fitted
 parameters of every channel (flex, noise and ampl, those the fit has); a
 click in a strip selects the channel. Values far from the others are drawn
 on the edge of their strip.
+
+After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the
+image has the chosen scan value of every channel as a white trace and a ring
+on the one of the selected channel. The channel panel has a line at the
+chosen value with a ring on the point measured there, and a dotted line at
+the counts the choice was made at.
 
 The panels are laid out in inches and follow the size of the window.
 
@@ -69,6 +76,10 @@ _CURSOR = dict(color=_RED, lw=0.9, alpha=0.9)
 _CURVE = dict(color=_ACCENT, lw=0.9)
 _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
 _FIT = dict(color="#f08c00", lw=1.4)
+_CHOSEN = "#f08c00"
+_TRACE = dict(color="white", linestyle="none", marker="o", markersize=1.6, markeredgewidth=0)
+_RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
+             markeredgewidth=1.6)
 _STRIP = dict(color=_ACCENT, linestyle="none", marker=",")
 _ROUND = "round,pad=0,rounding_size=0.07"
 
@@ -341,6 +352,12 @@ class ThrScanViewer:
         self._ticks = None
         self._strips = []                          # (axes, cursor line) of the fit parameter strips
         self._fit_rows = []                        # readout of the fit of the selected channel
+        self._chosen = None                        # scan value chosen for every channel
+        self._chosen_target = self._chosen_cut = None
+        self._chosen_trace = None                  # the chosen values on the image
+        self._chosen_lines = []                    # what follows the selected channel
+        self._chosen_rows = []
+        self.show_chosen = True
         self._hover = None                         # the button under the mouse
         self._dragging = False
         if self.vmax <= self.vmin:
@@ -454,8 +471,9 @@ class ThrScanViewer:
             self._wrap(t, SIDE_WIDTH - 0.4)
         self._heads = {name: fig.text(0, 0, name.upper(), color=_MUTED, fontsize=6.5, fontweight="bold",
                                       va="center_baseline", **text)
-                       for name in ("Selection", "Fit", "View", "Jump to")}
-        self._heads["Fit"].set_visible(False)
+                       for name in ("Selection", "Fit", "Chosen", "View", "Jump to")}
+        for name in ("Fit", "Chosen"):
+            self._heads[name].set_visible(False)
         self._rows = [_Row(self, name) for name in ("Channel", "Module / channel", self.ylabel, "Counts")]
         self.buttons = {"log": _Button(self, "Log scale", lambda: self.set_log(not self.log), hint="L"),
                         "fit": _Button(self, "Fit panels to curves", self.fit_panels, hint="A"),
@@ -494,8 +512,8 @@ class ThrScanViewer:
 
     def _live(self):
         """The artists that change with the selection."""
-        return (self._lines + [cursor for _, cursor in self._strips]
-                + [row.value for row in self._rows + self._fit_rows]
+        return (self._lines + self._chosen_lines + [cursor for _, cursor in self._strips]
+                + [row.value for row in self._rows + self._fit_rows + self._chosen_rows]
                 + [s.text for s in self.steppers.values()])
 
     # ------------------------------------------------------------ layout
@@ -565,6 +583,9 @@ class ThrScanViewer:
         if self._fit_rows:
             head("Fit", 0.12)
             rows(self._fit_rows)
+        if self._chosen_rows:
+            head("Chosen", 0.12)
+            rows(self._chosen_rows)
         head("View", 0.12)
         boxes(self.buttons.values())
         head("Jump to", 0.3)
@@ -603,7 +624,70 @@ class ThrScanViewer:
     def readout(self):
         """What the side bar says about the selection, {name: text}: the
         channel and step, and after ``set_fit`` the fit of the channel."""
-        return {row.name: row.value.get_text() for row in self._rows + self._fit_rows}
+        return {row.name: row.value.get_text() for row in self._rows + self._fit_rows + self._chosen_rows}
+
+    def set_chosen(self, values, target=None, cut=None):
+        """Attach the scan value chosen for every channel, such as the
+        trimbit in a trimbit scan.
+
+        ``values`` has one value on the scan axis per channel. They are
+        drawn on the image as a white trace, with a ring on the one of the
+        selected channel; the t key and a button of the side bar hide and
+        show both. The channel panel gets a line at the chosen value of the
+        selected channel and a ring on the point measured at it.
+
+        ``target`` and ``cut`` are counts per channel: the counts aimed at
+        and the counts the choice was made at. The channel panel draws the
+        latter as a dotted line. The side bar lists the three numbers of the
+        selected channel."""
+        values = np.asarray(values, dtype=float)
+        given = {"target": target, "cut": cut}
+        given = {k: np.asarray(v, dtype=float) for k, v in given.items() if v is not None}
+        for name, v in [("chosen values", values)] + list(given.items()):
+            if v.shape != (self.ncol,):
+                raise ValueError(f"{name} for {v.shape} channels, viewer has {self.ncol}")
+        for a in self._chosen_lines + ([self._chosen_trace] if self._chosen_trace else []):
+            a.remove()
+        for row in self._chosen_rows:
+            row.remove()
+        self._chosen, self._chosen_target, self._chosen_cut = values, given.get("target"), given.get("cut")
+        ax, axc = self.ax, self.axc
+        (self._chosen_trace,) = ax.plot(self.chans, values, **_TRACE)
+        (self._chosen_ring,) = ax.plot([], [], **_RING)
+        self._chosen_h = axc.axhline(0, color=_CHOSEN, lw=1.1)
+        (self._chosen_point,) = axc.plot([], [], **_RING)
+        self._chosen_v = {name: axc.axvline(0, color=_TEXT, lw=0.9, linestyle=":")
+                          for name in ("cut",) if name in given}
+        self._chosen_lines = [self._chosen_h, *self._chosen_v.values(), self._chosen_point, self._chosen_ring]
+        what = self.ylabel.split(" (")[0].lower()
+        names = {"target": "Target counts", "cut": "Chosen at counts"}
+        self._chosen_rows = [_Row(self, names[k]) for k in given] + [_Row(self, f"Chosen {what}")]
+        self._heads["Chosen"].set_visible(True)
+        if "chosen" not in self.buttons:
+            button = _Button(self, f"Chosen {what}", lambda: self.set_show_chosen(not self.show_chosen), hint="T")
+            self.buttons["chosen"] = button
+            self._buttons.append(button)
+            self._blit.chrome += button.artists
+            for a in button.artists:
+                a.set_animated(True)
+        self._blit.artists = self._live()
+        for a in self._blit.artists:
+            a.set_animated(True)
+        self._layout()
+        self.set_show_chosen(self.show_chosen)
+
+    def set_show_chosen(self, on=True):
+        """Show or hide the chosen values on the image; the channel panel
+        and the readout keep them."""
+        self.show_chosen = bool(on)
+        if self._chosen is None:
+            return
+        self._chosen_trace.set_visible(self.show_chosen)
+        self._chosen_ring.set_visible(self.show_chosen)
+        self.buttons["chosen"].active = self.show_chosen
+        self.buttons["chosen"].restyle()
+        self._refresh_selection()
+        self.fig.canvas.draw()          # the trace is part of the cached background
 
     def set_fit(self, params, model, masked=None):
         """Attach per-channel fit results.
@@ -782,6 +866,28 @@ class ThrScanViewer:
         self.steppers["module"].set(f"Module {module}", self.ncol > self.block)
         if self._fit is not None:
             self._refresh_fit(self._fit[ch], self._masked[ch])
+        if self._chosen is not None:
+            self._refresh_chosen(ch)
+
+    def _refresh_chosen(self, ch):
+        """The chosen value of the selected channel: its lines in the
+        channel panel, the ring on the image and the readout."""
+        value = self._chosen[ch]
+        counts = {"target": self._chosen_target, "cut": self._chosen_cut}
+        for name, line in self._chosen_v.items():
+            line.set_xdata([counts[name][ch]] * 2)
+        texts = [_number(c[ch]) for c in counts.values() if c is not None]
+        if np.isfinite(value):
+            r = self._row_of(value)
+            self._chosen_h.set_ydata([value, value])
+            self._chosen_point.set_data([self.data[r, ch]], [self.thr[r]])
+            self._chosen_ring.set_data([ch], [value])
+        else:
+            self._chosen_h.set_ydata([np.nan, np.nan])
+            for ring in (self._chosen_point, self._chosen_ring):
+                ring.set_data([], [])
+        for row, text in zip(self._chosen_rows, texts + [_number(value) if np.isfinite(value) else "–"]):
+            row.value.set_text(text)
 
     def _refresh_fit(self, p, masked):
         """The fitted curve and the fit rows of the readout for the record
@@ -926,6 +1032,8 @@ class ThrScanViewer:
             self.set_clim()
         elif key == "l":
             self.set_log(not self.log)
+        elif key == "t" and self._chosen is not None:
+            self.set_show_chosen(not self.show_chosen)
 
 
 def plot_thrscan(adata, smin, smax, sstep, **kwargs):

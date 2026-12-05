@@ -504,3 +504,44 @@ def test_long_title_stays_in_the_side_bar(data):
     assert len(lines) > 3 and "".join(lines).replace(" ", "") == (name + "x" * 80).replace(" ", "")   # nothing lost
     assert lines[0].endswith("_")                                 # a file name breaks after a separator
     assert min(row.value.get_position()[1] for row in v._rows) < v._subtitle.get_window_extent().y0 / v.fig.dpi
+
+
+def test_chosen_values(data):
+    v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, ylabel="Trimbit")
+    chosen = np.full(NCOL, 1000.0)
+    chosen[7] = 1100
+    target = np.full(NCOL, 2500.0)
+    target[7] = 2000
+    v.set_chosen(chosen, target=target, cut=target - np.sqrt(target))
+    v.select(channel=7, row=0, draw=False)
+    r = v._row_of(1100)
+    assert v.readout["Target counts"] == "2000" and v.readout["Chosen trimbit"] == "1100"
+    assert v.readout["Chosen at counts"] == psc._number(2000 - np.sqrt(2000))
+    assert list(v._chosen_h.get_ydata()) == [1100, 1100]
+    assert list(v._chosen_v) == ["cut"]          # the target counts are in the readout only
+    assert list(v._chosen_v["cut"].get_xdata()) == [2000 - np.sqrt(2000)] * 2
+    assert [list(d) for d in v._chosen_point.get_data()] == [[data[r, 7]], [1100]]
+    assert [list(d) for d in v._chosen_ring.get_data()] == [[7], [1100]]
+    np.testing.assert_array_equal(v._chosen_trace.get_ydata(), chosen)
+    v.select(channel=8, draw=False)
+    assert v.readout["Target counts"] == "2500" and list(v._chosen_ring.get_ydata()) == [1000]
+
+    # the key and the button hide the values on the image only
+    assert v.show_chosen and v.buttons["chosen"].active
+    key(v, "t")
+    assert not v._chosen_trace.get_visible() and not v._chosen_ring.get_visible()
+    assert v._chosen_h.get_visible() and not v.buttons["chosen"].active
+    press(v, v.buttons["chosen"])
+    assert v._chosen_trace.get_visible() and v.show_chosen
+
+    # again with other values and without the counts: nothing is left behind
+    nlines = len(v.ax.lines), len(v.axc.lines)
+    v.set_chosen(chosen + 10)
+    assert (len(v.ax.lines), len(v.axc.lines)) == (nlines[0], nlines[1] - 1)
+    assert list(v.readout)[-1] == "Chosen trimbit" and "Target counts" not in v.readout
+    assert len([b for b in v._buttons if b is v.buttons["chosen"]]) == 1
+    with pytest.raises(ValueError, match="channels"):
+        v.set_chosen(chosen[:5])
+    plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
+    key(plain, "t")                      # nothing to show
+    assert "chosen" not in plain.buttons

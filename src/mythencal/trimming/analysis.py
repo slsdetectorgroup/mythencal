@@ -476,12 +476,40 @@ def plot_step(run, step):
             for imod, channels in enumerate(run.chanmask):
                 masked[imod, channels] = True
             viewer.set_fit(np.concatenate(run.read(step, "fit")), fsc.evaluate, masked=masked.ravel())
+        if step == "trimbits" and run.has(step, "trimbits") and run.has("threshold", "counts"):
+            # the trimbit is the first with counts above target - sqrt(target), see find_trimbits
+            counts = np.concatenate(run.read("threshold", "counts")).astype(float)
+            viewer.set_chosen(np.concatenate(run.read(step, "trimbits")), target=counts,
+                              cut=counts - np.sqrt(counts))
         viewers.append(viewer)
     if step == "threshold" and run.has(step, "counts"):
-        fig, ax = plt.subplots(constrained_layout=True)
-        ax.plot(np.concatenate(run.read(step, "counts")))
+        per_module = run.read(step, "counts")
+        counts = np.concatenate(per_module).astype(float)
+        fig, (ax, axh) = plt.subplots(1, 2, figsize=(11, 4.8), width_ratios=(3, 2), constrained_layout=True)
+        ax.plot(counts)
         ax.set_xlabel("Channel")
         ax.set_ylabel("Target counts")
+        # Histogram of the same counts; the range follows the bulk of the
+        # channels (a few outliers must not squeeze it) and always holds
+        # the recommended 1000 counts.
+        recommended = 1000
+        good = counts[np.isfinite(counts) & (counts > 0)]
+        hi = max(1.2 * np.percentile(good, 99) if len(good) else 0, 1.2 * recommended)
+        h = psc.histogram(good, 0, hi, hi / 100)
+        psc.plot_histogram(axh, h)
+        axh.stairs(h.values(), h.axes[0].edges, color="black", linewidth=0.6)
+        axh.axvline(recommended, color="red", linestyle="--", label="recommended min")
+        axh.set_xlim(0, hi)
+        axh.set_xlabel("Target counts")
+        axh.set_ylabel("Channels")
+        axh.legend(fontsize=8)
+        # left: horizontal grid lines, and vertical lines in the same style
+        # on the module boundaries in place of the ones on the ticks
+        ax.grid(True, axis="y")
+        for boundary in np.cumsum([0] + [len(c) for c in per_module]):
+            ax.axvline(boundary, color=plt.rcParams["grid.color"], linestyle=plt.rcParams["grid.linestyle"],
+                       linewidth=plt.rcParams["grid.linewidth"], alpha=plt.rcParams["grid.alpha"], zorder=0.5)
+        axh.grid(True)
         _title(run, step, "target counts per channel (model at the target threshold)", fig)
         fig.show()
     if step == "trimbits" and run.has(step, "trimbits"):
