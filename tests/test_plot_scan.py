@@ -551,3 +551,56 @@ def test_inflection_points_on_the_image(data):
     v.set_fit(params, lambda th, p: np.zeros(len(th)))
     assert len(v.ax.lines) == nlines and v._flex_trace.get_visible()
     assert len([b for b in v._buttons if b is v.buttons["flex"]]) == 1
+
+
+def test_reached_values_and_module_levels(data):
+    v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, ylabel="Vtrim (DAC)")
+    values = np.full(NCOL, 1100.0)
+    values[[5, 6, 1300]] = 950                       # below the level of their module
+    values[[8, 2000]] = SMAX                         # never reach their target
+    never = values == SMAX
+    masked = np.zeros(NCOL, dtype=bool)
+    masked[[9, 6]] = True
+    target = np.full(NCOL, 2500.0)
+    v.set_reached(values, [1000, 1050], target=target, never=never, masked=masked)
+    ok, below, bars = v._reached_marks
+    assert list(below.get_xdata()) == [5, 1300] and list(bars.get_xdata()) == [8, 2000]
+    assert len(ok.get_xdata()) == NCOL - 6           # the masked channels are not drawn
+    segments = v._level_lines.get_segments()
+    assert [list(s[:, 0]) for s in segments] == [[-0.5, 1279.5], [1279.5, 2559.5]]
+    assert [s[0, 1] for s in segments] == [1000, 1050]
+
+    v.select(channel=5, row=0, draw=False)
+    r = v._row_of(950)
+    assert v.readout["Target counts"] == "2500" and v.readout["Reaches target at"] == "950"
+    assert v.readout["Module vtrim"] == "1000"
+    assert v.readout["Below module vtrim"] == "1 channels" and v.readout["Never reach target"] == "1 channels"
+    assert list(v._level_h.get_ydata()) == [1000, 1000]
+    assert list(v._reached_v.get_xdata()) == [2500, 2500]
+    assert [list(d) for d in v._reached_point.get_data()] == [[data[r, 5]], [950]]
+    assert [list(d) for d in v._reached_ring.get_data()] == [[5], [950]]
+    v.select(channel=2000, draw=False)
+    assert v.readout["Reaches target at"] == "never" and v.readout["Module vtrim"] == "1050"
+    v.select(channel=9, draw=False)
+    assert v.readout["Reaches target at"] == "masked" and len(v._reached_ring.get_xdata()) == 0
+
+    # the keys and the buttons hide the two on the image, one by one
+    assert v.buttons["reached"].active and v.buttons["levels"].active
+    key(v, "t")
+    assert not any(m.get_visible() for m in v._reached_marks) and not v._reached_ring.get_visible()
+    assert v._level_lines.get_visible() and v._reached_point.get_visible() and not v.buttons["reached"].active
+    key(v, "T")
+    assert not v._level_lines.get_visible() and not v.buttons["levels"].active
+    press(v, v.buttons["reached"])
+    press(v, v.buttons["levels"])
+    assert v.show_reached and v.show_levels and ok.get_visible() and v._level_lines.get_visible()
+
+    # again: nothing is left behind
+    count = len(v.ax.lines), len(v.ax.collections), len(v.axc.lines), len(v._buttons)
+    v.set_reached(values, [1000, 1050])
+    assert (len(v.ax.lines), len(v.ax.collections), len(v.axc.lines), len(v._buttons)) == count
+    assert "Target counts" not in v.readout and not v._reached_v.get_visible()
+    with pytest.raises(ValueError, match="blocks"):
+        v.set_reached(values, [1000])
+    with pytest.raises(ValueError, match="channels"):
+        v.set_reached(values[:5], [1000, 1050])

@@ -481,6 +481,16 @@ def plot_step(run, step):
             counts = np.concatenate(run.read("threshold", "counts")).astype(float)
             viewer.set_chosen(np.concatenate(run.read(step, "trimbits")), target=counts,
                               cut=counts - np.sqrt(counts))
+        if step == "vtrim" and run.has(step, "per_channel") and run.has(step, "vtrim"):
+            per_channel = run.read(step, "per_channel")
+            # a channel that never reaches its target is put at the end the scan is walked to, see find_target_vtrim
+            end = values.min() if run.config["sign"] else values.max()
+            masked = np.zeros(per_channel.shape, dtype=bool)
+            for imod, channels in enumerate(run.chanmask):
+                masked[imod, channels] = True
+            viewer.set_reached(per_channel.ravel(), run.read(step, "vtrim"),
+                               target=np.concatenate(run.read("threshold", "counts")).astype(float),
+                               never=(per_channel == end).ravel(), masked=masked.ravel())
         viewers.append(viewer)
     if step == "threshold" and run.has(step, "counts"):
         per_module = run.read(step, "counts")

@@ -18,7 +18,9 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
     scroll on panel   zoom the channel or threshold range about the cursor
     a / A             fit the side panels to the selected curves / back to the colour limits
     l                 counts on a log scale (image, side panels and colour bar)
-    t                 show or hide the chosen values on the image (after set_chosen)
+    t                 show or hide the chosen values on the image (after set_chosen),
+                      or where the channels reach their target (after set_reached)
+    T                 show or hide the value chosen for each module (after set_reached)
     i                 show or hide the inflection points on the image (after set_fit)
     toolbar           pan and zoom as usual, all panels follow
 
@@ -34,6 +36,12 @@ image has the chosen scan value of every channel as a white trace and a ring
 on the one of the selected channel. The channel panel has a line at the
 chosen value with a ring on the point measured there, and a dotted line at
 the counts the choice was made at.
+
+After ``set_reached`` (the vtrim scan) the image has the scan value at which
+every channel reaches its target as white dots, in red where that is below
+the value chosen for its module or where the channel never reaches it, and
+the value chosen for each module as a line across it. The channel panel has
+both for the selected channel and a dotted line at its target counts.
 
 The panels are laid out in inches and follow the size of the window.
 
@@ -76,6 +84,7 @@ _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, mark
 _FIT = dict(color="#f08c00", lw=1.4)
 _CHOSEN = "#f08c00"
 _TRACE = dict(color="white", linestyle="none", marker="o", markersize=1.6, markeredgewidth=0)
+_REACHED_ALPHA = 0.5     # the white dots of set_reached: the red ones stand out, the image shows through
 _RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
              markeredgewidth=1.6)
 _ROUND = "round,pad=0,rounding_size=0.07"
@@ -343,6 +352,9 @@ class ThrScanViewer:
         self._chosen_lines = []                    # what follows the selected channel
         self._chosen_rows = []
         self.show_chosen = True
+        self._reached = None                       # scan value at which every channel reaches its target
+        self._reached_static, self._reached_lines, self._reached_rows = [], [], []
+        self.show_reached = self.show_levels = True
         self._hover = None                         # the button under the mouse
         self._dragging = False
         if self.vmax <= self.vmin:
@@ -497,8 +509,8 @@ class ThrScanViewer:
 
     def _live(self):
         """The artists that change with the selection."""
-        return (self._lines + self._chosen_lines
-                + [row.value for row in self._rows + self._fit_rows + self._chosen_rows]
+        return (self._lines + self._chosen_lines + self._reached_lines
+                + [row.value for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows]
                 + [s.text for s in self.steppers.values()])
 
     # ------------------------------------------------------------ layout
@@ -565,9 +577,9 @@ class ThrScanViewer:
         if self._fit_rows:
             head("Fit", 0.12)
             rows(self._fit_rows)
-        if self._chosen_rows:
+        if self._chosen_rows or self._reached_rows:
             head("Chosen", 0.12)
-            rows(self._chosen_rows)
+            rows(self._chosen_rows + self._reached_rows)
         head("View", 0.12)
         boxes(self.buttons.values())
         head("Jump to", 0.3)
@@ -606,7 +618,8 @@ class ThrScanViewer:
     def readout(self):
         """What the side bar says about the selection, {name: text}: the
         channel and step, and after ``set_fit`` the fit of the channel."""
-        return {row.name: row.value.get_text() for row in self._rows + self._fit_rows + self._chosen_rows}
+        return {row.name: row.value.get_text()
+                for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows}
 
     def set_chosen(self, values, target=None, cut=None):
         """Attach the scan value chosen for every channel, such as the
@@ -645,18 +658,127 @@ class ThrScanViewer:
         names = {"target": "Target counts", "cut": "Chosen at counts"}
         self._chosen_rows = [_Row(self, names[k]) for k in given] + [_Row(self, f"Chosen {what}")]
         self._heads["Chosen"].set_visible(True)
-        if "chosen" not in self.buttons:
-            button = _Button(self, f"Chosen {what}", lambda: self.set_show_chosen(not self.show_chosen), hint="T")
-            self.buttons["chosen"] = button
-            self._buttons.append(button)
-            self._blit.chrome += button.artists
-            for a in button.artists:
-                a.set_animated(True)
+        self._add_button("chosen", f"Chosen {what}", lambda: self.set_show_chosen(not self.show_chosen), "T")
         self._blit.artists = self._live()
         for a in self._blit.artists:
             a.set_animated(True)
         self._layout()
         self.set_show_chosen(self.show_chosen)
+
+    def _add_button(self, name, label, action, hint, active=False):
+        """A button of the View group that comes with ``set_fit``,
+        ``set_chosen`` or ``set_reached``; once, however often that is
+        called."""
+        if name in self.buttons:
+            return
+        button = _Button(self, label, action, hint=hint)
+        button.active = active
+        button.restyle()
+        self.buttons[name] = button
+        self._buttons.append(button)
+        self._blit.chrome += button.artists
+        for a in button.artists:
+            a.set_animated(True)
+
+    def set_reached(self, values, levels, target=None, never=None, masked=None):
+        """Attach the scan value at which every channel reaches its target
+        and the value chosen for every block of channels (module), such as
+        the vtrim in a vtrim scan.
+
+        ``values`` has one value on the scan axis per channel, ``levels``
+        one per block. ``never`` (one bool per channel) are channels that do
+        not reach their target in the scan, ``masked`` channels left out on
+        purpose, which are not drawn. ``target`` are the counts per channel
+        that are to be reached.
+
+        On the image the values are white dots; those below the level of
+        their block and those of the ``never`` channels are red, the latter
+        as a bar. The levels are a line across each block. The t and T keys
+        and two buttons of the side bar hide and show the values and the
+        levels. The channel panel has a ring on the point measured at the
+        value of the selected channel, a line at the level of its block and
+        a dotted line at its target counts. The side bar
+        lists these, and how many channels of the block are below its level
+        and how many never reach their target."""
+        values = np.array(values, dtype=float)
+        levels = np.asarray(levels, dtype=float)
+        nblock = -(-self.ncol // self.block)
+        flags = {"never": never, "masked": masked}
+        flags = {k: np.zeros(self.ncol, dtype=bool) if v is None else np.asarray(v, dtype=bool)
+                 for k, v in flags.items()}
+        target = None if target is None else np.asarray(target, dtype=float)
+        for name, v in [("values", values), *flags.items()] + ([("target", target)] if target is not None else []):
+            if v.shape != (self.ncol,):
+                raise ValueError(f"{name} for {v.shape} channels, viewer has {self.ncol}")
+        if levels.shape != (nblock,):
+            raise ValueError(f"levels for {levels.shape} blocks, viewer has {nblock}")
+        for a in self._reached_static + self._reached_lines:
+            a.remove()
+        for row in self._reached_rows:
+            row.remove()
+        never, masked = flags["never"] & ~flags["masked"], flags["masked"]
+        values[masked] = np.nan
+        block = self.chans // self.block
+        below = (values < levels[block]) & ~never & ~masked
+        ok = ~below & ~never & ~masked
+        self._reached, self._levels, self._reached_target = values, levels, target
+        self._reached_never = never
+        self._reached_counts = [(int(below[block == b].sum()), int(never[block == b].sum())) for b in range(nblock)]
+
+        ax, axc = self.ax, self.axc
+        red = dict(color=_RED, linestyle="none", markeredgewidth=0)
+        self._reached_marks = [
+            ax.plot(self.chans[ok], values[ok], alpha=_REACHED_ALPHA, **_TRACE)[0],
+            ax.plot(self.chans[below], values[below], marker="o", markersize=3.6, **red)[0],
+            ax.plot(self.chans[never], values[never], marker="|", markersize=9, **{**red, "markeredgewidth": 1.4})[0]]
+        edges = np.minimum(np.arange(nblock + 1) * self.block, self.ncol) - 0.5
+        self._level_lines = ax.hlines(levels, edges[:-1], edges[1:], color=_CHOSEN, lw=1.8)
+        self._reached_static = self._reached_marks + [self._level_lines]
+        (self._reached_ring,) = ax.plot([], [], **_RING)
+        self._level_h = axc.axhline(0, color=_CHOSEN, lw=1.4)
+        (self._reached_point,) = axc.plot([], [], **_RING)
+        self._reached_v = axc.axvline(0, color=_TEXT, lw=0.9, linestyle=":", visible=target is not None)
+        self._reached_lines = [self._level_h, self._reached_v, self._reached_point, self._reached_ring]
+        what = self.ylabel.split(" (")[0]
+        names = (["Target counts"] if target is not None else []) + [
+            "Reaches target at", f"Module {what.lower()}", f"Below module {what.lower()}", "Never reach target"]
+        self._reached_rows = [_Row(self, name) for name in names]
+        self._heads["Chosen"].set_visible(True)
+        self._add_button("reached", f"{what} per channel", lambda: self.set_show_reached(not self.show_reached),
+                         "T")
+        self._add_button("levels", f"Module {what.lower()}", lambda: self.set_show_levels(not self.show_levels),
+                         "Shift T")
+        self._blit.artists = self._live()
+        for a in self._blit.artists:
+            a.set_animated(True)
+        self._layout()
+        self.set_show_reached(self.show_reached, draw=False)
+        self.set_show_levels(self.show_levels)
+
+    def set_show_reached(self, on=True, draw=True):
+        """Show or hide on the image the values at which the channels reach
+        their target; the channel panel and the readout keep them."""
+        self.show_reached = bool(on)
+        if self._reached is None:
+            return
+        for a in self._reached_marks + [self._reached_ring]:
+            a.set_visible(self.show_reached)
+        self.buttons["reached"].active = self.show_reached
+        self.buttons["reached"].restyle()
+        if draw:
+            self._refresh_selection()
+            self.fig.canvas.draw()      # the marks are part of the cached background
+
+    def set_show_levels(self, on=True):
+        """Show or hide on the image the value chosen for every block."""
+        self.show_levels = bool(on)
+        if self._reached is None:
+            return
+        self._level_lines.set_visible(self.show_levels)
+        self.buttons["levels"].active = self.show_levels
+        self.buttons["levels"].restyle()
+        self._refresh_selection()
+        self.fig.canvas.draw()
 
     def set_show_chosen(self, on=True):
         """Show or hide the chosen values on the image; the channel panel
@@ -708,15 +830,8 @@ class ThrScanViewer:
             self._flex_trace.remove()
         (self._flex_trace,) = self.ax.plot(self.chans, np.where(params["flex"] > 0, params["flex"], np.nan),
                                            visible=self.show_flex, **_TRACE)
-        if "flex" not in self.buttons:
-            button = _Button(self, "Inflection point", lambda: self.set_show_flex(not self.show_flex), hint="I")
-            button.active = self.show_flex
-            button.restyle()
-            self.buttons["flex"] = button
-            self._buttons.append(button)
-            self._blit.chrome += button.artists
-            for a in button.artists:
-                a.set_animated(True)
+        self._add_button("flex", "Inflection point", lambda: self.set_show_flex(not self.show_flex), "I",
+                         active=self.show_flex)
         self._build_fit_rows()
         self._blit.artists = self._live()
         for a in self._blit.artists:
@@ -847,6 +962,33 @@ class ThrScanViewer:
             self._refresh_fit(self._fit[ch], self._masked[ch])
         if self._chosen is not None:
             self._refresh_chosen(ch)
+        if self._reached is not None:
+            self._refresh_reached(ch)
+
+    def _refresh_reached(self, ch):
+        """Where the selected channel reaches its target and the level of
+        its block: the lines in the channel panel, the ring on the image and
+        the readout."""
+        value, b = self._reached[ch], ch // self.block
+        level = self._levels[b]
+        texts = []
+        if self._reached_target is not None:
+            self._reached_v.set_xdata([self._reached_target[ch]] * 2)
+            texts.append(_number(self._reached_target[ch]))
+        self._level_h.set_ydata([level, level])
+        if np.isfinite(value):
+            r = self._row_of(value)
+            self._reached_point.set_data([self.data[r, ch]], [self.thr[r]])
+            self._reached_ring.set_data([ch], [value])
+            texts.append("never" if self._reached_never[ch] else _number(value))
+        else:
+            for ring in (self._reached_point, self._reached_ring):
+                ring.set_data([], [])
+            texts.append("masked")
+        below, never = self._reached_counts[b]
+        texts += [_number(level), f"{below} channels", f"{never} channels"]
+        for row, text in zip(self._reached_rows, texts):
+            row.value.set_text(text)
 
     def _refresh_chosen(self, ch):
         """The chosen value of the selected channel: its lines in the
@@ -1015,6 +1157,10 @@ class ThrScanViewer:
             self.set_show_flex(not self.show_flex)
         elif key == "t" and self._chosen is not None:
             self.set_show_chosen(not self.show_chosen)
+        elif key == "t" and self._reached is not None:
+            self.set_show_reached(not self.show_reached)
+        elif key == "T" and self._reached is not None:
+            self.set_show_levels(not self.show_levels)
 
 
 def plot_thrscan(adata, smin, smax, sstep, **kwargs):
