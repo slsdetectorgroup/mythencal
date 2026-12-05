@@ -527,6 +527,7 @@ def plot_step(run, step):
         # on the module boundaries in place of the ones on the ticks
         ax.grid(True, axis="y")
         _module_edges(ax, per_module)
+        ax.set_xlim(0, counts.size)
         axh.grid(True)
         _title(run, step, "target counts per channel (model at the target threshold)", fig)
         fig.show()
