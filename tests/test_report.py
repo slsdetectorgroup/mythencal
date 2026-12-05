@@ -67,3 +67,41 @@ def test_details_only_when_verbose(capsys):
         assert capsys.readouterr().out == "timing\n" and fsc.verbose
     finally:
         report.set_verbose(False)
+
+
+def vtrim_module(chosen=1000, nnever=0, nbelow=0, nmasked=0, end=0.0):
+    """Channels that reach their target at 1500, but ``nnever`` at the end
+    of the scan, ``nbelow`` below the chosen vtrim and ``nmasked`` masked."""
+    cross = np.full(NCHAN, 1500.0)
+    cross[:nnever] = end
+    cross[nnever:nnever + nbelow] = chosen - 100
+    masked = np.zeros(NCHAN, dtype=bool)
+    masked[NCHAN - nmasked:] = True
+    return cross, masked, chosen
+
+
+def vtrim_rows(*modules, counts=None):
+    cross, masked, chosen = (np.array(v) for v in zip(*modules))
+    vt = dict(per_channel=cross, masked=masked, vtrim=chosen, nsigma=3.0, end=0.0)
+    counts = np.full(cross.shape, 1500.0) if counts is None else counts
+    return report.vtrim_rows([100 + i for i in range(len(modules))], [1200 + i for i in range(len(modules))],
+                             counts, vt)
+
+
+def test_vtrim_rows():
+    table, warnings = vtrim_rows(vtrim_module(), vtrim_module(nnever=10, nbelow=20, nmasked=30))
+    assert table[0] == [0, "0100", 1200, 0, 0, "1500", "0", 0, 1000]
+    cross = np.r_[np.zeros(10), np.full(20, 900.0), np.full(NCHAN - 60, 1500.0)]     # what is not masked
+    assert table[1] == [1, "0101", 1201, 30, 10, "1500", f"{np.std(cross):.0f}", 20, 1000]
+    assert warnings == []
+
+
+def test_vtrim_warnings():
+    counts = np.full((3, NCHAN), 1500.0)
+    counts[2] = np.nan                                           # step 1 fitted nothing in this module
+    table, warnings = vtrim_rows(vtrim_module(nnever=100), vtrim_module(nbelow=100), vtrim_module(chosen=800),
+                                 counts=counts)
+    assert warnings == ["module 0: 100 of 1280 channels never reach their target counts in the scan",
+                        "module 1: 100 of 1280 channels reach their target counts below the chosen vtrim 1000",
+                        "module 2: no channel to choose the vtrim from, it is the default 800"]
+    assert table[2] == [2, "0102", 1202, 0, "-", "-", "-", "-", 800]

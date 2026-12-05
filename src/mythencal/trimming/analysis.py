@@ -58,13 +58,14 @@ def find_target_threshold(data, smin, smax, initNPh, initFlex, chanmask, nSigma=
 def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channels=False):
     """Vtrim at which trimbit 63 brings the channels to their target counts.
 
+    It is the median of the vtrim found for the channels minus ``nSigma``
+    times their rms, but not below the lowest of them. Without a channel to
+    go by (all masked or without target counts) it is 800, or 1500 for the
+    other sign of the scan.
+
     ``counts`` is modified in place (masked channels get the median). With
     ``return_channels`` the vtrim found for every channel is returned too."""
-    if (data.shape[0]>1):
-        sstep=(smax-smin)/(data.shape[0]-1)
-    else:
-        sstep=1
-        print("NO SCAN!")
+    sstep = (smax - smin) / (data.shape[0] - 1) if data.shape[0] > 1 else 1
     vtrim = np.arange(smin, smax+sstep, sstep)[:data.shape[0]]
     inds=np.arange(0, vtrim.shape[0])
     if sstep>0 and fsc.sign:
@@ -77,44 +78,14 @@ def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channe
     first = np.where(exceed.any(axis=0), exceed.argmax(axis=0), len(inds) - 1)
     flex = vtrim[inds][first].astype(np.float64)
 
-
-    #print("flex\n",flex)
-    #print("counts\n",counts)
-    #vtrim0=600
-    if fsc.sign:
-        vtrim0=800
-    else:
-        vtrim0=1500
-
     for ich in chanmask:
         counts[ich]=0
-
-    vv=flex[np.where(counts>0)]
-    a=nSigma
-    if a==0:
-        a=3
-
-    #a=2
-
-    if len(vv)>0:
-        meanf=np.median(vv)
-        sigmaf=np.sqrt(np.var(vv))
-        print("Median vtrim ",meanf," Sigma vtrim ",sigmaf)
-        vtrim0=meanf-nSigma*sigmaf
-    else:
-        print("all counts are 0!")
-    try:
-        vtrim0=max(vtrim0,min(vv))
-    except:
-        print('bad vtrim!')
-
+    vtrim0 = 800 if fsc.sign else 1500
+    vv = flex[counts > 0]
+    if len(vv):
+        vtrim0 = max(np.median(vv) - nSigma * np.sqrt(np.var(vv)), min(vv))
     if len(counts[counts==0])>0:
         counts[counts==0]=np.median(counts[counts>0])
-
-    #if vtrim0<600:
-    #    vtrim0=600   
-    #if vtrim0<600:
-    #    vtrim0=600     
     if return_channels:
         return vtrim0, flex
     return vtrim0
@@ -202,6 +173,7 @@ def analyze_vtrim(run, force=False):
     run.require("threshold", "vth", "counts")
     cfg = run.config
     values, data, valid = run.read_scan("vtrim")
+    print(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired")))
     _check_used(run, "vtrim", "vth", "threshold", force)
     _warn_lost("vtrim", valid)
     counts = run.read("threshold", "counts")
@@ -215,8 +187,8 @@ def analyze_vtrim(run, force=False):
         vtrim[imod], per_channel[imod] = find_target_vtrim(
             data[imod], values[0], values[-1], counts[imod].copy(), chanmask[imod], cfg["nsigma_vtrim"],
             return_channels=True)
-        print("MODULE", imod, "VTRIM", vtrim[imod])
     run.write_results("vtrim", vtrim=vtrim, per_channel=per_channel)
+    print(report.vtrim_report(run))
     return vtrim
 
 

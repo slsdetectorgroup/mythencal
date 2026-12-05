@@ -10,12 +10,15 @@ configuration file.
 import numpy as np
 
 from .. import fit_scurve as fsc
+from . import plot
 from .run import STEPS
 
 MIN_TARGET_COUNTS = 1000     # recommended minimum of the target counts
 MAX_NOFIT = 0.05             # fraction of the channels of a module without a fit that is warned about
+MAX_OFF_VTRIM = 0.05         # the same for channels that never reach their target, or do below the chosen vtrim
 
-TITLES = {"threshold": "threshold scan with trimbits 0"}
+TITLES = {"threshold": "threshold scan with trimbits 0",
+          "vtrim": "vtrim scan with trimbits 63 at the target threshold"}
 
 verbose = False
 
@@ -86,6 +89,47 @@ def threshold_report(run, vth, counts, fit):
     the block."""
     rows, warnings = threshold_rows(run.serials, run.chanmask, vth, counts, fit)
     lines = ["", table(THRESHOLD_COLUMNS, rows)]
+    if warnings:
+        lines += [""] + [f"  WARNING {w}" for w in warnings]
+    return "\n".join(lines + [""])
+
+
+VTRIM_COLUMNS = ("module", "serial", "threshold", "masked", "never", "median", "rms", "below", "vtrim")
+
+
+def vtrim_rows(serials, vth, counts, vt):
+    """Step 2, one row per module and the warnings: the threshold of the
+    scan, the channels masked and those that never reach their target, the
+    median and rms of the vtrim at which the channels reach it, the channels
+    that do so below the chosen vtrim, and that vtrim. ``vt`` is what
+    plot.read_vtrim returns, so the numbers are those of its figures."""
+    rows, warnings = [], []
+    for imod in range(len(vth)):
+        chan, cross, never, median, sigma = plot.vtrim_stats(vt, imod)
+        chosen = int(vt["vtrim"][imod])
+        masked = int(vt["masked"][imod].sum())
+        start = [imod, f"{int(serials[imod]):04d}", int(vth[imod]), masked]
+        if not (counts[imod][chan] > 0).any():
+            rows.append(start + ["-", "-", "-", "-", chosen])
+            warnings.append(f"module {imod}: no channel to choose the vtrim from, it is the default {chosen}")
+            continue
+        below = int(((cross < chosen) & ~never).sum())
+        rows.append(start + [int(never.sum()), f"{median:.0f}", f"{sigma:.0f}", below, chosen])
+        if never.sum() > MAX_OFF_VTRIM * len(chan):
+            warnings.append(f"module {imod}: {int(never.sum())} of {len(chan)} channels never reach their target"
+                            " counts in the scan")
+        if below > MAX_OFF_VTRIM * len(chan):
+            warnings.append(f"module {imod}: {below} of {len(chan)} channels reach their target counts below"
+                            f" the chosen vtrim {chosen}")
+    return rows, warnings
+
+
+def vtrim_report(run):
+    """The table of step 2 and its warnings, as text; a blank line ends the
+    block."""
+    rows, warnings = vtrim_rows(run.serials, run.read("threshold", "vth"), run.read("threshold", "counts"),
+                                plot.read_vtrim(run.path))
+    lines = ["", table(VTRIM_COLUMNS, rows)]
     if warnings:
         lines += [""] + [f"  WARNING {w}" for w in warnings]
     return "\n".join(lines + [""])

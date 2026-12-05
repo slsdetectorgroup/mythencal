@@ -183,7 +183,6 @@ def acquire_vtrim(det, rx, run):
     det.set_trimval(63)
     det.set_counters([ic])
     det.set_thresholds(vth, counter=ic)
-    print("*** Vtrim scan counter", ic, "thresholds", vth)
     values, data, valid = _scan(det, rx, run, "TB63", "vtrim", cfg["vtrim_scan"])
     run.write_scan("vtrim", values, data, valid, vth=vth)
 

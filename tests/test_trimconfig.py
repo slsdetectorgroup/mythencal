@@ -257,6 +257,25 @@ def test_step_1_prints_a_table_per_module(tmp_path, det, capsys):
         cli.trim(str(write(tmp_path, steps=["threshold"], extra="verbose = 1")))
 
 
+def test_step_2_prints_a_table_per_module(tmp_path, det, capsys):
+    run = quiet(cli.trim, str(write(tmp_path, steps=["threshold"])))[0]
+    capsys.readouterr()
+    cli.trim(str(write(tmp_path, steps=["vtrim"])))
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    start = lines.index("Step 2 of 5, vtrim: vtrim scan with trimbits 63 at the target threshold")
+    assert lines[start + 1].startswith("  scan  vtrim 0 to 2800 in 141 steps, taken ")
+    assert lines[start + 3].split() == ["module", "serial", "threshold", "masked", "never", "median", "rms", "below",
+                                        "vtrim"]
+    vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
+    for imod in (0, 1):
+        row = lines[start + 4 + imod].split()
+        assert len(row) == 9 and [int(row[0]), int(row[2]), int(row[8])] == [imod, vth[imod], vtrim[imod]]
+    assert lines[start + 6] == ""
+    for old in ("Median vtrim", "MODULE", "***"):
+        assert old not in out, old
+
+
 # ------------------------------------------------------------ mythencal plot
 def test_plot_takes_the_configuration_file(tmp_path, det):
     f = write(tmp_path)
