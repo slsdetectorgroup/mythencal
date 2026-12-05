@@ -32,6 +32,7 @@ steps = [
 # force = true           # with analyze_only: use scans taken with other settings, replace trimbit files
 # write_raw = true       # let the receiver write raw files as well
 # plot = false
+# verbose = true         # print the details of the fits and the timing of the scans too
 
 # Channels left out of the analysis: module number = channels, single or
 # [first, last) ranges. Modules that are not listed have none.

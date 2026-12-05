@@ -26,6 +26,7 @@ from matplotlib._pylab_helpers import Gcf
 from .. import fit_scurve as fsc
 from ..zmqreceiver import ZmqReceiver, to_dtype
 from . import config as trimconfig
+from . import report
 from .analysis import analyze_step, continue_run, ordered, plot_step, trim_file_base, write_trim_files
 from .detector import COUNTER_DAC
 from .run import NCHAN, STEPS, TrimRun, scan_values
@@ -108,8 +109,9 @@ def scan(det, rx, dac, start, stop, step, progress=True):
         exposure = nsteps * det.exptime
         settle = nsteps * DAC_SETTLE
         overhead = t_loop - exposure - settle
-        print(f"{name}: {nsteps} steps in {t_loop:.2f} s = exposure {exposure:.2f} s"
-              f" + settle {settle:.2f} s + overhead {overhead:.2f} s ({1e3 * overhead / nsteps:.1f} ms/step)")
+        report.detail(f"{name}: {nsteps} steps in {t_loop:.2f} s = exposure {exposure:.2f} s"
+                      f" + settle {settle:.2f} s + overhead {overhead:.2f} s"
+                      f" ({1e3 * overhead / nsteps:.1f} ms/step)")
     return data, valid
 
 
@@ -164,7 +166,6 @@ def acquire_threshold(det, rx, run):
     det.set_dac("vtrim", 2800)
     det.set_counters([ic])
     det.set_thresholds(None, counter=ic)
-    print("*** Threshold scan counter", ic)
     values, data, valid = _scan(det, rx, run, "TB0", COUNTER_DAC[ic], cfg["threshold_scan"])
     run.write_scan("threshold", values, data, valid)
 
@@ -275,8 +276,10 @@ def run_step(det, rx, run, step, analyze_only=False, plot=True, force=False):
         write_and_load_trim_files(det, run)
     else:
         if not analyze_only:
+            if step in report.TITLES:
+                print(report.header(step))             # before the scan; the analysis does not repeat it
             ACQUIRE[step](det, rx, run)
-        analyze_step(run, step, force=force)
+        analyze_step(run, step, force=force, header=analyze_only)
     if plot and step != "trimfile":
         _viewers.extend(plot_step(run, step))
 
@@ -306,7 +309,6 @@ def trim_config(det, rx, cfg, gain):
                       trimconfig.SETTINGS_NAME[gain["settings"]], cfg["write_raw"])
         det.set_file(name, cfg["findex"], f"{folder}/")
         det.set_counters([0, 1, 2])
-        print("starting trimming", folder, name, *gain["threshold_scan"])
         run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
                       nsigma_vtrim=cfg["nsigma_vtrim"])
@@ -314,6 +316,7 @@ def trim_config(det, rx, cfg, gain):
         run = continue_run(cfg, gain)
         print("continuing trimming", run.path, "steps", steps)
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
+    report.set_verbose(cfg["verbose"])
     try:
         run_steps(det, rx, run, steps, analyze_only=cfg["analyze_only"], plot=cfg["plot"], force=cfg["force"])
     finally:

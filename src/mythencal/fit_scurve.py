@@ -80,6 +80,7 @@ AUTO_AMPL_MAX = 4.0            # upper amplitude limit, in units of the amplitud
 # what the last automatic cut found (edge, plateau window, noise onset and
 # doubling length, margin, amplitude estimate), None if it found no edge
 last_auto_info = None
+verbose = False          # print the noise cut and the number of failed fits of every call
 
 # one record per channel: the fitted parameters, the baseline p0 + p1*th
 # (zero if fit_baseline is off), the model value at the inflection point
@@ -384,15 +385,17 @@ def fit_all_records(thresholds, data, chanmask=[]):
         auto = auto_fit_range(thr, data)
         if auto is None:
             last_auto_info = None
-            print("Automatic noise cut: the median curve has no S-curve edge, no channel fitted")
+            if verbose:
+                print("Automatic noise cut: the median curve has no S-curve edge, no channel fitted")
             return np.zeros(nch, dtype=FIT_DTYPE)
         valid, ampl0, last_auto_info = auto
         a = last_auto_info
         noise = (f"noise from {a['onset']:.0f}, doubles every {a['doubling']:.1f} DAC"
                  if a["onset"] is not None and a["doubling"] else "no noise onset seen")
-        print(f"Automatic noise cut: edge {a['edge']:.0f} (width {a['sigma']:.0f}),"
-              f" plateau window {a['window'][0]:.0f}..{a['window'][1]:.0f}, {noise},"
-              f" margin {a['margin']:.0f} DAC, amplitude estimate {ampl0:.0f}")
+        if verbose:
+            print(f"Automatic noise cut: edge {a['edge']:.0f} (width {a['sigma']:.0f}),"
+                  f" plateau window {a['window'][0]:.0f}..{a['window'][1]:.0f}, {noise},"
+                  f" margin {a['margin']:.0f} DAC, amplitude estimate {ampl0:.0f}")
     else:
         valid = fit_range(thr, data, 2 * ampl0)
     order = np.argsort(thr)
@@ -435,5 +438,6 @@ def fit_all_records(thresholds, data, chanmask=[]):
     thr_used = np.ma.masked_array(np.broadcast_to(thr[:, None], valid.shape), mask=~valid)
     rec["lo"] = np.where(good, thr_used.min(axis=0).filled(0.0), 0.0)
     rec["hi"] = np.where(good, thr_used.max(axis=0).filled(0.0), 0.0)
-    print("Could not fit", int((~good).sum() - len(set(chanmask))), "channels")
+    if verbose:
+        print("Could not fit", int((~good).sum() - len(set(chanmask))), "channels")
     return rec

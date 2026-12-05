@@ -18,6 +18,7 @@
     steps = ["threshold", "vtrim", "trimbits", "trimfile", "verify"]
     # analyze_only = true    # no detector: compute again from the recorded scans
     # force = true           # analyse scans although they were taken with other settings
+    # verbose = true         # print the details of the fits and the timing of the scans too
 
     [chanmask]               # module number = channels left out, single or [first, last) ranges
     # 0 = [[512, 578], 700]
@@ -48,7 +49,7 @@ SETTINGS = tuple(SETTINGS_NAME)
 
 REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
 DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, nph=None, chanmask={},
-                analyze_only=False, force=False, write_raw=False, plot=True)
+                analyze_only=False, force=False, write_raw=False, plot=True, verbose=False)
 GAIN_KEYS = ("gain", "settings", "threshold_scan")
 OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")       # the range of the threshold scan, before it was one key
 
@@ -84,7 +85,7 @@ def check_config(raw, source="configuration"):
         _number(cfg, key)
     for key in ("findex", "highvoltage", "vicin"):
         _number(cfg, key, int)
-    for key in ("analyze_only", "force", "write_raw", "plot"):
+    for key in ("analyze_only", "force", "write_raw", "plot", "verbose"):
         if not isinstance(cfg[key], bool):
             raise ConfigError(f"{key} must be true or false, got {cfg[key]!r}")
     if not isinstance(cfg["fpath"], str):

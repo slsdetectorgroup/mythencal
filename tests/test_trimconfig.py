@@ -235,6 +235,28 @@ def test_figures_of_the_steps_before_a_stop_are_shown(tmp_path, det, monkeypatch
     assert not plt.get_fignums()
 
 
+def test_step_1_prints_a_table_per_module(tmp_path, det, capsys):
+    cli.trim(str(write(tmp_path, steps=["threshold"])))
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    start = lines.index("Step 1 of 5, threshold: threshold scan with trimbits 0")
+    assert lines[start + 1].startswith("  scan  vth1 1400 to 900 in 101 steps, taken ")
+    assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "median", "rms", "plateau",
+                                        "target", "counts", "threshold"]
+    first, second = lines[start + 4].split(), lines[start + 5].split()
+    assert [first[0], second[0]] == ["0", "1"] and len(first) == len(second) == 9
+    for old in ("badchans", "MEAN", "Max", "done with fitting", "Automatic noise cut", "Could not fit",
+                "MODULE", "starting trimming", "***", "exposure "):
+        assert old not in out.split("\n  standard_")[0], old      # the summary of the run names the exposure
+
+    # the details are there when asked for, and the header is printed once without a scan too
+    cli.trim(str(write(tmp_path, steps=["threshold"], extra="analyze_only = true\nverbose = true")))
+    out = capsys.readouterr().out
+    assert out.count("Step 1 of 5") == 1 and out.count("Automatic noise cut") == 2 and "Could not fit" in out
+    with pytest.raises(SystemExit, match="verbose must be true or false"):
+        cli.trim(str(write(tmp_path, steps=["threshold"], extra="verbose = 1")))
+
+
 # ------------------------------------------------------------ mythencal plot
 def test_plot_takes_the_configuration_file(tmp_path, det):
     f = write(tmp_path)

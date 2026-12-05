@@ -20,6 +20,7 @@ import numpy as np
 
 from .. import fit_scurve as fsc
 from . import config as trimconfig
+from . import report
 from .run import TrimRun, StepError, STEPS, SCAN_STEPS, missing_run_file
 from .trimfile import dac_index, write_trimbits
 
@@ -27,64 +28,31 @@ from .trimfile import dac_index, write_trimbits
 def find_target_threshold(data, smin, smax, initNPh, initFlex, chanmask, nSigma=5):
     """Fit the S-curves of one module and return the target threshold, the
     target counts per channel and the fit records. ``initNPh`` is the
-    expected plateau; None takes the noise cut from the data."""
+    expected plateau; None takes the noise cut from the data.
 
-    if (data.shape[0]>1):
-        sstep=(smax-smin)/(data.shape[0]-1)
-    else:
-        return 0,0,0,0
+    The target threshold is the median of the fitted thresholds plus
+    ``nSigma`` times their rms, but not above the highest fitted channel nor
+    above 2500; it is 0 when no channel could be fitted."""
+    if data.shape[0] <= 1:
+        return 0, 0, 0, 0
+    sstep = (smax - smin) / (data.shape[0] - 1)
+    thresholds = np.arange(smin, smax + sstep, sstep)
 
-    thresholds = np.arange(smin, smax+sstep, sstep)
-
-    #plt.contourf(np.arange(0,data.shape[1]), thresholds, data, 100, cmap=plt.cm.jet)
-    #plt.show()
-
-    fsc.init_params(initFlex,initNPh)
-    print('**badchans',chanmask)
-    fit=fsc.fit_all_records(thresholds,data,chanmask)
-    flex,noise,ampl,cs,counts=fit["flex"],fit["noise"],fit["ampl"],fit["cs"],fit["counts"].copy()
-    thr0=0
-    print(chanmask)
+    fsc.init_params(initFlex, initNPh)
+    fit = fsc.fit_all_records(thresholds, data, chanmask)
+    flex, counts = fit["flex"], fit["counts"].copy()
     for ich in chanmask:
-        flex[ich]=0
-        counts[ich]=0
+        flex[ich] = 0
+        counts[ich] = 0
 
-
-    vv=flex[np.where(flex>0)]
-    a=nSigma
-    #if a==0:
-    #    a=3
-
-    #a=3
-    #print("plotting")
-    #fig, ax = plt.subplots()
-    #ax.plot(flex)
-    #ax.plot(ampl)
-    #fig.show()
-    #print("done")
-    if len(vv)>0:
-        #meanf=np.median(vv)
-        #sigmaf=np.sqrt(np.var(vv))
-        #print("Max ",max(vv),"Min ",min(vv))
-        #if sigmaf>50:
-        #    sigmaf=50
-        #vv=flex[(flex > meanf-a*sigmaf) & (flex < meanf+a*sigmaf)]
-        if len(vv):
-            sigmaf=np.sqrt(np.var(vv))
-            meanf=np.median(vv)
-            print("Max ",max(vv),"Min ",min(vv))
-        thr0=meanf+nSigma*sigmaf
-        print("MEAN",meanf,"RMS",sigmaf)
-        thr0=min(thr0,max(vv))
-    else:
-        print("no channel has been fitted properly!")
-        
-    if thr0>2500:
-        thr0=2500
-    if len(counts[counts==0])>0:
-        counts[counts==0]=np.median(counts[counts>0])
-    print("done with fitting function")
-    return thr0,counts,fit
+    thr0 = 0
+    vv = flex[flex > 0]
+    if len(vv):
+        thr0 = min(np.median(vv) + nSigma * np.sqrt(np.var(vv)), max(vv))
+    thr0 = min(thr0, 2500)
+    if len(counts[counts == 0]) > 0:
+        counts[counts == 0] = np.median(counts[counts > 0])
+    return thr0, counts, fit
 
 
 def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channels=False):
@@ -220,10 +188,12 @@ def _fit_modules(run, step, nsigma):
 def analyze_threshold(run, force=False):
     """Fit the untrimmed threshold scan; target threshold per module and
     target counts per channel."""
+    if run.has_scan("threshold"):                  # without one the fit says so
+        print(report.scan_line(f"vth{run.config['counter'] + 1}", run.read("threshold", "values"),
+                               run.attrs("threshold").get("acquired")))
     vth, counts, fit = _fit_modules(run, "threshold", run.config["nsigma"])
-    for imod in range(len(vth)):
-        print("MODULE", imod, "THRESHOLD", vth[imod])
     run.write_results("threshold", vth=vth, counts=counts, fit=fit)
+    print(report.threshold_report(run, vth, counts, fit))
     return vth
 
 
@@ -360,11 +330,16 @@ ANALYSIS = {"threshold": analyze_threshold, "vtrim": analyze_vtrim, "trimbits": 
             "trimfile": analyze_trimfile, "verify": analyze_verify}
 
 
-def analyze_step(run, step, force=False):
-    """Compute the results of one step from its recorded scan."""
+def analyze_step(run, step, force=False, header=True):
+    """Compute the results of one step from its recorded scan and print
+    what it found; ``header`` is false when the header of the step has been
+    printed, before its scan."""
     if step not in ANALYSIS:
         raise KeyError(f"unknown step '{step}', the steps are {', '.join(STEPS)}")
-    print(f"*** Analysing step {step}")
+    if step not in report.TITLES:
+        print(f"*** Analysing step {step}")
+    elif header:
+        print(report.header(step))
     return ANALYSIS[step](run, force=force)
 
 
@@ -424,6 +399,7 @@ def analyze_config(cfg, gain):
     on the existing run file, without detector. Returns the TrimRun and the
     scan viewers of the figures."""
     run = continue_run(cfg, gain)
+    report.set_verbose(cfg["verbose"])
     print("analysing", run.path, "steps", cfg["steps"])
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
     viewers = []
