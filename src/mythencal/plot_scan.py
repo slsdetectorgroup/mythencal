@@ -31,11 +31,11 @@ on the top edge of the image. The i key and a button of the side bar draw
 the inflection point (flex) of every fitted channel on the image as a white
 trace.
 
-After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the
-image has the chosen scan value of every channel as a white trace and a ring
-on the one of the selected channel. The channel panel has a line at the
-chosen value with a ring on the point measured there, and a dotted line at
-the counts the choice was made at.
+After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the t
+key and a button of the side bar draw the chosen scan value of every channel
+on the image as a white trace, with a ring on the one of the selected
+channel. The channel panel has a line at the chosen value with a ring on the
+point measured there, and a dotted line at the counts the choice was made at.
 
 After ``set_reached`` (the vtrim scan) the image has the scan value at which
 every channel reaches its target as white dots, in red where that is below
@@ -84,7 +84,7 @@ _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, mark
 _FIT = dict(color="#f08c00", lw=1.4)
 _CHOSEN = "#f08c00"
 _TRACE = dict(color="white", linestyle="none", marker="o", markersize=1.6, markeredgewidth=0)
-_REACHED_ALPHA = 0.5     # the white dots of set_reached: the red ones stand out, the image shows through
+_TRACE_ALPHA = 0.5       # the white dots of set_chosen and set_reached: the image shows through
 _RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
              markeredgewidth=1.6)
 _ROUND = "round,pad=0,rounding_size=0.07"
@@ -351,7 +351,7 @@ class ThrScanViewer:
         self._chosen_trace = None                  # the chosen values on the image
         self._chosen_lines = []                    # what follows the selected channel
         self._chosen_rows = []
-        self.show_chosen = True
+        self.show_chosen = False
         self._reached = None                       # scan value at which every channel reaches its target
         self._reached_static, self._reached_lines, self._reached_rows = [], [], []
         self.show_reached = self.show_levels = True
@@ -627,9 +627,10 @@ class ThrScanViewer:
 
         ``values`` has one value on the scan axis per channel. They are
         drawn on the image as a white trace, with a ring on the one of the
-        selected channel; the t key and a button of the side bar hide and
-        show both. The channel panel gets a line at the chosen value of the
-        selected channel and a ring on the point measured at it.
+        selected channel, once the t key or a button of the side bar asks
+        for them (``show_chosen``). The channel panel gets a line at the
+        chosen value of the selected channel and a ring on the point
+        measured at it.
 
         ``target`` and ``cut`` are counts per channel: the counts aimed at
         and the counts the choice was made at. The channel panel draws the
@@ -647,7 +648,7 @@ class ThrScanViewer:
             row.remove()
         self._chosen, self._chosen_target, self._chosen_cut = values, given.get("target"), given.get("cut")
         ax, axc = self.ax, self.axc
-        (self._chosen_trace,) = ax.plot(self.chans, values, **_TRACE)
+        (self._chosen_trace,) = ax.plot(self.chans, values, alpha=_TRACE_ALPHA, **_TRACE)
         (self._chosen_ring,) = ax.plot([], [], **_RING)
         self._chosen_h = axc.axhline(0, color=_CHOSEN, lw=1.1)
         (self._chosen_point,) = axc.plot([], [], **_RING)
@@ -728,7 +729,7 @@ class ThrScanViewer:
         ax, axc = self.ax, self.axc
         red = dict(color=_RED, linestyle="none", markeredgewidth=0)
         self._reached_marks = [
-            ax.plot(self.chans[ok], values[ok], alpha=_REACHED_ALPHA, **_TRACE)[0],
+            ax.plot(self.chans[ok], values[ok], alpha=_TRACE_ALPHA, **_TRACE)[0],
             ax.plot(self.chans[below], values[below], marker="o", markersize=3.6, **red)[0],
             ax.plot(self.chans[never], values[never], marker="|", markersize=9, **{**red, "markeredgewidth": 1.4})[0]]
         edges = np.minimum(np.arange(nblock + 1) * self.block, self.ncol) - 0.5

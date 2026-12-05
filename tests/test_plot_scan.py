@@ -510,13 +510,14 @@ def test_chosen_values(data):
     v.select(channel=8, draw=False)
     assert v.readout["Target counts"] == "2500" and list(v._chosen_ring.get_ydata()) == [1000]
 
-    # the key and the button hide the values on the image only
-    assert v.show_chosen and v.buttons["chosen"].active
-    key(v, "t")
+    # the values on the image are off until the key or the button asks for them
+    assert not v.show_chosen and not v.buttons["chosen"].active
     assert not v._chosen_trace.get_visible() and not v._chosen_ring.get_visible()
-    assert v._chosen_h.get_visible() and not v.buttons["chosen"].active
+    assert v._chosen_h.get_visible()
+    key(v, "t")
+    assert v._chosen_trace.get_visible() and v._chosen_ring.get_visible() and v.buttons["chosen"].active
     press(v, v.buttons["chosen"])
-    assert v._chosen_trace.get_visible() and v.show_chosen
+    assert not v._chosen_trace.get_visible() and not v.show_chosen
 
     # again with other values and without the counts: nothing is left behind
     nlines = len(v.ax.lines), len(v.axc.lines)
