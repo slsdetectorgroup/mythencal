@@ -16,9 +16,12 @@ from .run import STEPS
 MIN_TARGET_COUNTS = 1000     # recommended minimum of the target counts
 MAX_NOFIT = 0.05             # fraction of the channels of a module without a fit that is warned about
 MAX_OFF_VTRIM = 0.05         # the same for channels that never reach their target, or do below the chosen vtrim
+MAX_AT_END = 0.05            # the same for channels with trimbit 0, or 63
+MEDIAN_TRIMBIT = (16, 47)    # a median trimbit outside is warned about: the vtrim does not suit the module
 
 TITLES = {"threshold": "threshold scan with trimbits 0",
-          "vtrim": "vtrim scan with trimbits 63 at the target threshold"}
+          "vtrim": "vtrim scan with trimbits 63 at the target threshold",
+          "trimbits": "trimbit scan at the target threshold and vtrim"}
 
 verbose = False
 
@@ -130,6 +133,44 @@ def vtrim_report(run):
     rows, warnings = vtrim_rows(run.serials, run.read("threshold", "vth"), run.read("threshold", "counts"),
                                 plot.read_vtrim(run.path))
     lines = ["", table(VTRIM_COLUMNS, rows)]
+    if warnings:
+        lines += [""] + [f"  WARNING {w}" for w in warnings]
+    return "\n".join(lines + [""])
+
+
+TRIMBITS_COLUMNS = ("module", "serial", "vtrim", "masked", "median", "rms", "at 0", "at 63")
+
+
+def trimbits_rows(serials, chanmask, vtrim, trimbits):
+    """Step 3, one row per module and the warnings: the vtrim of the scan,
+    the channels masked, the median and rms of the chosen trimbit and the
+    channels at either end of its range, all without the masked channels."""
+    rows, warnings = [], []
+    for imod in range(len(vtrim)):
+        keep = np.ones(len(trimbits[imod]), dtype=bool)
+        keep[list(chanmask[imod])] = False
+        tb = trimbits[imod][keep]
+        start = [imod, f"{int(serials[imod]):04d}", int(vtrim[imod]), int((~keep).sum())]
+        if not len(tb):
+            rows.append(start + ["-", "-", "-", "-"])
+            continue
+        median = float(np.median(tb))
+        ends = {end: int((tb == end).sum()) for end in (0, 63)}
+        rows.append(start + [f"{median:.0f}", f"{np.std(tb):.1f}", ends[0], ends[63]])
+        for end, n in ends.items():
+            if n > MAX_AT_END * len(tb):
+                warnings.append(f"module {imod}: {n} of {len(tb)} channels are at trimbit {end}")
+        if not MEDIAN_TRIMBIT[0] <= median <= MEDIAN_TRIMBIT[1]:
+            warnings.append(f"module {imod}: median trimbit {median:.0f} is near the end of the range, the vtrim"
+                            f" {int(vtrim[imod])} does not suit the module")
+    return rows, warnings
+
+
+def trimbits_report(run, trimbits):
+    """The table of step 3 and its warnings, as text; a blank line ends the
+    block."""
+    rows, warnings = trimbits_rows(run.serials, run.chanmask, run.read("vtrim", "vtrim"), trimbits)
+    lines = ["", table(TRIMBITS_COLUMNS, rows)]
     if warnings:
         lines += [""] + [f"  WARNING {w}" for w in warnings]
     return "\n".join(lines + [""])

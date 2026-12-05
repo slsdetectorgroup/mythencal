@@ -197,6 +197,7 @@ def analyze_trimbits(run, force=False):
     run.require("threshold", "vth", "counts")
     run.require("vtrim", "vtrim")
     values, data, valid = run.read_scan("trimbits")
+    print(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired")))
     _check_used(run, "trimbits", "vth", "threshold", force)
     _check_used(run, "trimbits", "vtrim", "vtrim", force)
     _warn_lost("trimbits", valid)
@@ -206,8 +207,8 @@ def analyze_trimbits(run, force=False):
     trimbits = np.zeros((nmod, data.shape[2]), dtype=np.int32)
     for imod in range(nmod):
         trimbits[imod] = find_trimbits(data[imod], counts[imod], values[0], values[-1])
-        print("MODULE", imod, "MEDIAN TRIMBIT", np.median(trimbits[imod]), "RMS", np.sqrt(np.var(trimbits[imod])))
     run.write_results("trimbits", trimbits=trimbits)
+    print(report.trimbits_report(run, trimbits))
     return trimbits
 
 

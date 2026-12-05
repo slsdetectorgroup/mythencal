@@ -202,7 +202,6 @@ def acquire_trimbits(det, rx, run):
     det.set_counters([ic])
     det.set_thresholds(vth, counter=ic)
     det.set_dac("vtrim", vtrim)
-    print("*** Trimbit scan counter", ic, "vtrim", vtrim)
     values, data, valid = _scan(det, rx, run, "TBscan", "trimbits", cfg["trimbit_scan"])
     run.write_scan("trimbits", values, data, valid, vth=vth, vtrim=vtrim)
 

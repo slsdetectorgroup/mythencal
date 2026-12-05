@@ -105,3 +105,23 @@ def test_vtrim_warnings():
                         "module 1: 100 of 1280 channels reach their target counts below the chosen vtrim 1000",
                         "module 2: no channel to choose the vtrim from, it is the default 800"]
     assert table[2] == [2, "0102", 1202, 0, "-", "-", "-", "-", 800]
+
+
+def test_trimbits_rows_and_warnings():
+    rng = np.random.default_rng(0)
+    good = np.clip(rng.normal(31, 8, NCHAN).round(), 1, 62).astype(int)
+    good[:3], good[3:8] = 0, 63
+    railed = good.copy()
+    railed[:100] = 63                                            # many channels at the end of the range
+    low = np.clip(good - 20, 1, 62)                              # the vtrim puts the module near trimbit 0
+    masked = railed.copy()                                       # the railed channels are left out on purpose
+    table, warnings = report.trimbits_rows([100, 101, 102, 103], [[], [], [], list(range(100))],
+                                           [1000, 1001, 1002, 1003], np.array([good, railed, low, masked]))
+    assert table[0] == [0, "0100", 1000, 0, f"{np.median(good):.0f}", f"{np.std(good):.1f}", 3, 5]
+    assert table[1][6:] == [0, 100] and table[2][6:] == [0, 0]
+    assert table[3] == [3, "0103", 1003, 100, f"{np.median(good[100:]):.0f}", f"{np.std(good[100:]):.1f}", 0, 0]
+    assert warnings == ["module 1: 100 of 1280 channels are at trimbit 63",
+                        f"module 2: median trimbit {np.median(low):.0f} is near the end of the range, the vtrim"
+                        " 1002 does not suit the module"]
+    table, warnings = report.trimbits_rows([100], [list(range(NCHAN))], [1000], np.array([good]))
+    assert table == [[0, "0100", 1000, NCHAN, "-", "-", "-", "-"]] and warnings == []
