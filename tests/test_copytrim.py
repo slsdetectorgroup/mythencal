@@ -1,0 +1,125 @@
+"""``mythencal copytrim``: the trimbit files of a trimming, copied to a
+settings folder under the names slsdet loads them by."""
+import contextlib
+import io
+import shutil
+
+import pytest
+
+from mythencal import cli
+from mythencal.trimming import copytrim
+from test_trimconfig import BASE, NAME, det, quiet, write    # noqa: F401  (det is a fixture)
+
+SERIALS = (100, 101)
+
+
+@pytest.fixture
+def trimmed(tmp_path, det):
+    """A finished trimming: configuration file, folder of the run, empty settings folder."""
+    config = write(tmp_path)
+    quiet(cli.trim, str(config))
+    out = tmp_path / "settings"
+    out.mkdir()
+    return config, tmp_path / "data" / "standard" / "defaultGain", out
+
+
+def copied(out):
+    return sorted(str(f.relative_to(out)) for f in out.rglob("*") if f.is_file())
+
+
+def run(*args):
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text):
+        cli.main(["copytrim", *map(str, args)])
+    return text.getvalue()
+
+
+@pytest.mark.parametrize("kind", ["folder", "run file", "configuration", "folder without run file"])
+def test_copies_under_the_names_of_slsdet(trimmed, kind):
+    config, folder, out = trimmed
+    source = {"folder": folder, "run file": folder / f"{NAME}_5.h5", "configuration": config,
+              "folder without run file": folder}[kind]
+    originals = {sn: (folder / f"{NAME}_5.sn{sn:04d}").read_bytes() for sn in SERIALS}
+    if kind == "folder without run file":
+        (folder / f"{NAME}_5.h5").unlink()
+    text = run(source, out)
+    assert copied(out) == ["standard/8000eV/trim.sn0100", "standard/8000eV/trim.sn0101"]
+    for sn in SERIALS:
+        assert (out / "standard" / "8000eV" / f"trim.sn{sn:04d}").read_bytes() == originals[sn]
+        assert (folder / f"{NAME}_5.sn{sn:04d}").read_bytes() == originals[sn]      # the originals stay
+    assert "copied 2 trimbit file(s)" in text
+    assert f"{folder / f'{NAME}_5.sn0100'} -> {out / 'standard' / '8000eV' / 'trim.sn0100'}" in text
+
+
+def test_dry_run_copies_nothing(trimmed):
+    config, folder, out = trimmed
+    text = run(folder, out, "--dry-run")
+    assert copied(out) == [] and "would copy 2 trimbit file(s)" in text and "trim.sn0101" in text
+
+
+def test_existing_files(trimmed):
+    config, folder, out = trimmed
+    run(folder, out)
+    assert "copied 0 trimbit file(s), 2 already there" in run(folder, out)       # the same again: fine
+    target = out / "standard" / "8000eV" / "trim.sn0101"
+    target.write_bytes(b"other")
+    (out / "standard" / "8000eV" / "trim.sn0100").unlink()
+    with pytest.raises(SystemExit, match=r"1 file\(s\) are there already with other contents: .*trim.sn0101"
+                                         r".*Nothing was copied.*--force"):
+        run(folder, out)
+    assert copied(out) == ["standard/8000eV/trim.sn0101"] and target.read_bytes() == b"other"
+    assert "replaces another" in run(folder, out, "--force")
+    assert target.read_bytes() == (folder / f"{NAME}_5.sn0101").read_bytes()
+    assert len(copied(out)) == 2
+
+
+def test_skip_modules(trimmed):
+    config, folder, out = trimmed
+    text = run(folder, out, "--skip", 0)
+    assert copied(out) == ["standard/8000eV/trim.sn0101"] and "leaving out module 0 (sn0100)" in text
+    with pytest.raises(SystemExit, match=r"cannot leave out module\(s\) \[7\]"):
+        run(folder, out, "--skip", 7)
+    with pytest.raises(SystemExit, match="no trimbit files left"):
+        run(folder, out, "--skip", 0, 1)
+    (folder / f"{NAME}_5.h5").unlink()
+    with pytest.raises(SystemExit, match="only be left out with the run file"):
+        run(folder, out, "--skip", 0)
+
+
+def test_what_cannot_be_copied(trimmed, tmp_path):
+    config, folder, out = trimmed
+    with pytest.raises(SystemExit, match=f"destination {tmp_path / 'nowhere'} is not an existing folder"):
+        run(folder, tmp_path / "nowhere")
+    with pytest.raises(SystemExit, match=f"no folder or file {tmp_path / 'nothing'}"):
+        run(tmp_path / "nothing", out)
+    with pytest.raises(SystemExit, match=f"no trimbit files .* in the folder {out}"):
+        run(out, out)
+
+    # the files of a second run in the folder
+    for sn in SERIALS:
+        shutil.copy(folder / f"{NAME}_5.sn{sn:04d}", folder / f"{NAME}_6.sn{sn:04d}")
+    with pytest.raises(SystemExit, match=f"trimbit files of 2 runs: {NAME}_5 .2 files., {NAME}_6 .2 files."):
+        run(folder, out)
+    run(folder / f"{NAME}_5.h5", out, "--dry-run")                               # the run file tells them apart
+
+    (folder / f"{NAME}_5.sn0101").unlink()
+    with pytest.raises(SystemExit, match=r"not found: .*_5.sn0101"):
+        run(folder / f"{NAME}_5.h5", out)
+    assert copied(out) == []                                                     # not the half of them
+
+
+def test_gain_modes_of_one_settings_go_to_the_same_place(tmp_path):
+    a = copytrim.Source("standard_defaultGain_8000eV_200V_100ms_5", tmp_path, [(0, 100, tmp_path / "a.sn0100")])
+    b = copytrim.Source("standard_lowGain_8000eV_200V_100ms_5", tmp_path, [(0, 100, tmp_path / "b.sn0100")])
+    pairs, _ = copytrim.plan_copy([a, b], tmp_path)
+    assert pairs[0][1] == pairs[1][1] == tmp_path / "standard" / "8000eV" / "trim.sn0100"
+    assert copytrim.destination_folder("highgain_highestGain_1.25e+04eV_200V_2000ms_103", "x").parts[1:] == \
+        ("highgain", "12500eV")
+    with pytest.raises(copytrim.CopyError, match="cannot tell the settings"):
+        copytrim.destination_folder("trimbits", "x")
+
+
+def test_stale_trimbit_files_are_pointed_out(trimmed):
+    config, folder, out = trimmed
+    quiet(cli.trim, str(write(config.parent, steps=["trimbits"], extra="analyze_only = true")))
+    assert "are from before an earlier step was run again" in run(folder, out, "--dry-run")

@@ -5,6 +5,7 @@
     mythencal plot RUN.h5            figures that summarise a trimming run file
     mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
     mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
+    mythencal copytrim FROM TO       copy the trimbit files to a settings folder, named as slsdet loads them
 """
 
 import argparse
@@ -127,8 +128,25 @@ def main(argv=None):
                                   " <name>_modules; with --vtrim the figure of all modules, and those of the"
                                   " named modules as <name>_m<module>")
     q.add_argument("--no-show", action="store_true", help="do not open the figures")
+    c = sub.add_parser("copytrim", help="copy the trimbit files of a trimming to a settings folder of the detector",
+                       description="Copy the trimbit files of a trimming to the settings folder of the detector"
+                                   " as <settings>/<energy>eV/trim.sn<serial>, the names slsdet loads them by."
+                                   " Nothing is copied unless every file can be.")
+    c.add_argument("source", help="where the trimbit files are: the folder with those of one run, a trimming run"
+                                  " file (.h5) or the configuration file (.toml) of the trimming")
+    c.add_argument("destination", help="settings folder of the detector (its settingspath); must exist")
+    c.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
+                   help="module numbers to leave out")
+    c.add_argument("--force", action="store_true", help="replace files that are there with other contents")
+    c.add_argument("--dry-run", action="store_true", help="only print what would be copied")
     args = parser.parse_args(argv)
-    if args.command == "plot":
+    if args.command == "copytrim":
+        from .trimming import copytrim
+        try:
+            copytrim.copy_trim_files(args.source, args.destination, args.skip, args.force, args.dry_run)
+        except copytrim.CopyError as e:
+            raise SystemExit(f"copytrim: {e}")
+    elif args.command == "plot":
         if args.no_show:
             import matplotlib
             matplotlib.use("Agg")
