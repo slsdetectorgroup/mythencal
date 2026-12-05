@@ -108,8 +108,11 @@ def threshold_sets(before, after):
             ((before, "before", "C0"), (after, "after", "C3")) if v is not None]
 
 
-def plot_threshold_per_channel(ax, before, after, vth, modules):
-    """Fitted threshold of every channel, the modules side by side."""
+def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
+    """Fitted threshold of every channel, the modules side by side. With
+    ``sigma`` the spread of the threshold inside each module (see ``spread``)
+    is written at the foot of the module, before above after, in room made
+    for it under the points, and the legend is above the axes."""
     sets = threshold_sets(before, after)
     chan = np.concatenate([m * NCHAN + np.arange(NCHAN) for m in modules])
     for v, label, color in sets:
@@ -124,7 +127,20 @@ def plot_threshold_per_channel(ax, before, after, vth, modules):
     ax.set_xlabel("Channel")
     ax.set_ylabel("Fitted threshold (DAC)")
     ax.set_title("Threshold per channel: before (step 1) and after trimming (step 5)")
-    if sets:
+    if sigma:
+        size, line = (11, 15) if len(modules) <= 12 else (7, 10)
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(lo - 0.14 * (hi - lo), hi)          # room for the two lines of values
+        for imod in modules:
+            for row, (v, label, color) in enumerate(reversed(sets)):
+                fitted = v[imod][v[imod] > 0]
+                ax.annotate(f"σ {spread(fitted):.1f}" if len(fitted) else "σ –", ((imod + 0.5) * NCHAN, 0),
+                            xycoords=ax.get_xaxis_transform(), xytext=(0, 5 + row * line),
+                            textcoords="offset points", ha="center", va="bottom", color=color, fontsize=size,
+                            bbox=dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1))
+    if sets and sigma:
+        ax.legend(markerscale=8, loc="lower left", bbox_to_anchor=(0, 1), ncol=3, frameon=False)
+    elif sets:
         ax.legend(markerscale=8, loc="lower left", ncol=3)
 
 

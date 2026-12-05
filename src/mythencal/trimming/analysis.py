@@ -556,7 +556,7 @@ def plot_step(run, step):
         before, after = (np.nan_to_num(run.read(s, "fit")["flex"]) for s in ("threshold", "verify"))
         vth = [int(v) for v in run.read("threshold", "vth")] if run.has("threshold", "vth") else [None] * len(before)
         fig2, ax2 = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
-        plot_threshold_per_channel(ax2, before, after, vth, list(range(len(before))))
+        plot_threshold_per_channel(ax2, before, after, vth, list(range(len(before))), sigma=True)
         ax2.set_title("")
         _title(run, "dispersion", "fitted threshold of every channel before and after trimming,"
                                   " and the target threshold", fig2)
