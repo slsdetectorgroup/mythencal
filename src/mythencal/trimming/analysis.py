@@ -550,11 +550,14 @@ def plot_step(run, step):
         _title(run, step, "distribution of the trimbits per module", fig1)
         fig1.show()
     if step == "verify" and run.has(step, "fit") and run.has("threshold", "fit"):
-        fig2, ax2 = psc.plot_threshold_dispersion(run.read("threshold", "fit")["flex"],
-                                                  run.read("verify", "fit")["flex"],
-                                                  labels=("before (step 1)", "after (step 5)"))
+        # the first panel of the figures of ``mythencal plot``
+        from .plot import plot_threshold_per_channel
+        before, after = (np.nan_to_num(run.read(s, "fit")["flex"]) for s in ("threshold", "verify"))
+        vth = [int(v) for v in run.read("threshold", "vth")] if run.has("threshold", "vth") else [None] * len(before)
+        fig2, ax2 = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
+        plot_threshold_per_channel(ax2, before, after, vth, list(range(len(before))))
         ax2.set_title("")
-        fig2.set_layout_engine("constrained")
-        _title(run, "dispersion", "fitted threshold of all channels before and after trimming", fig2)
+        _title(run, "dispersion", "fitted threshold of every channel before and after trimming,"
+                                  " and the target threshold", fig2)
         fig2.show()
     return viewers
