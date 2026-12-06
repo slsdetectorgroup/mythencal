@@ -295,6 +295,31 @@ def test_step_3_prints_a_table_per_module(tmp_path, det, capsys):
         assert old not in out, old
 
 
+def test_step_4_prints_the_files(tmp_path, det, capsys):
+    run = quiet(cli.trim, str(write(tmp_path, steps=["threshold", "vtrim", "trimbits"])))[0]
+    capsys.readouterr()
+    cli.trim(str(write(tmp_path, steps=["trimfile"])))
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    start = lines.index("Step 4 of 5, trimfile: write the trimbit files and load them")
+    assert lines[start + 1] == f"  folder  {run.path.parent}" and lines[start + 2] == "  loaded into the detector"
+    assert lines[start + 4].split() == ["module", "serial", "threshold", "vtrim", "written", "file"]
+    vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
+    for imod in (0, 1):
+        assert lines[start + 5 + imod].split() == [str(imod), f"{100 + imod:04d}", str(vth[imod]), str(vtrim[imod]),
+                                                   "new", f"{run.path.stem}.sn{100 + imod:04d}"]
+    assert lines[start + 7] == ""
+    for old in ("AFTER TRIMMING", "MODULE", "Wrote to", "***"):
+        assert old not in out, old
+
+    # without detector: the same files again
+    cli.trim(str(write(tmp_path, steps=["trimfile"], extra="analyze_only = true")))
+    lines = capsys.readouterr().out.splitlines()
+    start = lines.index("Step 4 of 5, trimfile: write the trimbit files and load them")
+    assert lines[start + 2] == "  not loaded: no detector" and lines.count(lines[start]) == 1
+    assert [lines[start + 5 + imod].split()[4] for imod in (0, 1)] == ["unchanged", "unchanged"]
+
+
 # ------------------------------------------------------------ mythencal plot
 def test_plot_takes_the_configuration_file(tmp_path, det):
     f = write(tmp_path)

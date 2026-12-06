@@ -203,8 +203,11 @@ def test_trimbit_files_without_detector(trimmed, tmp_path):
     online = [(tmp_path / f"fake_7.sn{sn:04d}").read_bytes() for sn in (100, 101)]
     other = tmp_path / "offline"
     other.mkdir()
-    base = quiet(analysis.write_trim_files, run, folder=other)
-    assert base == f"{other}/fake_7"
+    written = []
+    base = quiet(analysis.write_trim_files, run, folder=other, written=written)
+    assert base == f"{other}/fake_7" and written == ["new", "new"]
+    quiet(analysis.write_trim_files, run, folder=other, written=written)
+    assert written == ["unchanged", "unchanged"]
     assert [(other / f"fake_7.sn{sn:04d}").read_bytes() for sn in (100, 101)] == online
 
     # other trimbits: an existing file is not replaced without being asked to
@@ -213,8 +216,8 @@ def test_trimbit_files_without_detector(trimmed, tmp_path):
     with pytest.raises(StepError, match="exists with other contents"):
         quiet(analysis.write_trim_files, run)
     assert (tmp_path / "fake_7.sn0100").read_bytes() == online[0]
-    quiet(analysis.write_trim_files, run, force=True)
-    assert (tmp_path / "fake_7.sn0100").read_bytes() != online[0]
+    quiet(analysis.write_trim_files, run, force=True, written=written)
+    assert (tmp_path / "fake_7.sn0100").read_bytes() != online[0] and written == ["replaced", "replaced"]
 
 
 def test_raw_files_on_request(tmp_path):

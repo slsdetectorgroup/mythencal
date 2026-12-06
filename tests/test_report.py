@@ -25,6 +25,13 @@ def test_table_is_right_aligned():
     assert text.splitlines() == ["  module  no fit", "       0      12", "      10       3"]
 
 
+def test_table_with_left_aligned_columns():
+    text = report.table(("module", "written", "file"), [[0, "new", "a.sn0001"], [1, "unchanged", "b.sn0002"]],
+                        left=("written", "file"))
+    assert text.splitlines() == ["  module  written    file", "       0  new        a.sn0001",
+                                 "       1  unchanged  b.sn0002"]
+
+
 def test_threshold_rows_of_a_good_module():
     fit, counts = module()
     flex = fit["flex"]

@@ -7,11 +7,14 @@ the fit, the timing of a scan) are printed with ``verbose = true`` in the
 configuration file.
 """
 
+from pathlib import Path
+
 import numpy as np
 
 from .. import fit_scurve as fsc
 from . import plot
 from .run import STEPS
+from .trimfile import dac_index
 
 MIN_TARGET_COUNTS = 1000     # recommended minimum of the target counts
 MAX_NOFIT = 0.05             # fraction of the channels of a module without a fit that is warned about
@@ -21,7 +24,8 @@ MEDIAN_TRIMBIT = (16, 47)    # a median trimbit outside is warned about: the vtr
 
 TITLES = {"threshold": "threshold scan with trimbits 0",
           "vtrim": "vtrim scan with trimbits 63 at the target threshold",
-          "trimbits": "trimbit scan at the target threshold and vtrim"}
+          "trimbits": "trimbit scan at the target threshold and vtrim",
+          "trimfile": "write the trimbit files and load them"}
 
 verbose = False
 
@@ -42,11 +46,13 @@ def header(step):
     return f"Step {STEPS.index(step) + 1} of {len(STEPS)}, {step}: {TITLES[step]}"
 
 
-def table(columns, rows, indent="  "):
-    """Text of a table with right-aligned columns, two spaces apart."""
+def table(columns, rows, indent="  ", left=()):
+    """Text of a table with right-aligned columns, two spaces apart; the
+    columns named in ``left`` are left-aligned."""
     cells = [[str(c) for c in columns]] + [[str(c) for c in row] for row in rows]
     widths = [max(len(row[i]) for row in cells) for i in range(len(columns))]
-    return "\n".join(indent + "  ".join(c.rjust(w) for c, w in zip(row, widths)).rstrip() for row in cells)
+    align = [str.ljust if c in left else str.rjust for c in columns]
+    return "\n".join(indent + "  ".join(a(c, w) for a, c, w in zip(align, row, widths)).rstrip() for row in cells)
 
 
 def scan_line(name, values, acquired):
@@ -174,3 +180,21 @@ def trimbits_report(run, trimbits):
     if warnings:
         lines += [""] + [f"  WARNING {w}" for w in warnings]
     return "\n".join(lines + [""])
+
+
+TRIMFILE_COLUMNS = ("module", "serial", "threshold", "vtrim", "written", "file")
+
+
+def trimfile_report(run, written, loaded):
+    """Step 4 as text: where the trimbit files are, whether the detector
+    loaded them, and for every module the threshold and vtrim in its file,
+    what became of the file (see analysis.write_trim_files) and its name. A
+    blank line ends the block."""
+    files = [Path(f.decode() if isinstance(f, bytes) else str(f)) for f in run.read("trimfile", "files")]
+    dacs = run.read("trimfile", "dacs")
+    vth, vtrim = dacs[dac_index(f"vth{run.config['counter'] + 1}")], dacs[dac_index("vtrim")]
+    rows = [[imod, f"{int(sn):04d}", int(vth[imod]), int(vtrim[imod]), written[imod], files[imod].name]
+            for imod, sn in enumerate(run.serials)]
+    return "\n".join([f"  folder  {files[0].parent}",
+                      "  loaded into the detector" if loaded else "  not loaded: no detector",
+                      "", table(TRIMFILE_COLUMNS, rows, left=("written", "file")), ""])

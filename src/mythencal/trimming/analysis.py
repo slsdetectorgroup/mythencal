@@ -219,7 +219,7 @@ def trim_file_base(run, folder=None):
     return f"{folder}/{cfg['name']}_{cfg['findex']}"
 
 
-def write_trim_files(run, dacs=None, gaincaps=None, folder=None, force=False):
+def write_trim_files(run, dacs=None, gaincaps=None, folder=None, force=False, written=None):
     """Write one trimbit file per module and record them in /trimfile.
 
     ``dacs`` (ndac, nmod) and ``gaincaps`` are what the detector reports
@@ -227,7 +227,11 @@ def write_trim_files(run, dacs=None, gaincaps=None, folder=None, force=False):
     detector) the dacs stored when the run was created are used, with vth1,
     vth2, vth3 and vtrim replaced by the results, and an existing file with
     other contents is only replaced with ``force``. Returns the file name
-    without the .sn<serial> ending, which is what the detector loads."""
+    without the .sn<serial> ending, which is what the detector loads.
+
+    A list passed as ``written`` gets, for every module, what became of its
+    file: "new", "unchanged" (it was there with these contents) or
+    "replaced" (it was there with other contents)."""
     run.require("threshold", "vth")
     run.require("vtrim", "vtrim")
     run.require("trimbits", "trimbits")
@@ -251,17 +255,20 @@ def write_trim_files(run, dacs=None, gaincaps=None, folder=None, force=False):
         files.append(f"{base}.sn{int(serials[imod]):04d}")
         # the same trimbit for the three counters of a channel
         contents.append((gaincaps, dacs[:, imod].copy(), np.repeat(trimbits[imod], 3).astype(np.int32)))
-    if offline and not force:
-        for fname, (gain, d, tb) in zip(files, contents):
-            try:
-                old = np.fromfile(fname, dtype=np.int32)
-            except FileNotFoundError:
-                continue
-            if not np.array_equal(old, np.concatenate([[gain], d, tb])):
-                raise StepError(f"{fname} exists with other contents; pass force to replace it")
+    states = []
+    for fname, (gain, d, tb) in zip(files, contents):
+        try:
+            old = np.fromfile(fname, dtype=np.int32)
+        except FileNotFoundError:
+            states.append("new")
+            continue
+        states.append("unchanged" if np.array_equal(old, np.concatenate([[gain], d, tb])) else "replaced")
+        if states[-1] == "replaced" and offline and not force:
+            raise StepError(f"{fname} exists with other contents; pass force to replace it")
     for fname, (gain, d, tb) in zip(files, contents):
         write_trimbits(fname, gain, d, tb)
-        print("Wrote to trimbit file", fname)
+    if written is not None:
+        written[:] = states
     run.write_results("trimfile", attrs={"gaincaps": int(gaincaps)}, dacs=dacs, trimbits=trimbits,
                       files=np.array(files))
     return base
@@ -269,7 +276,10 @@ def write_trim_files(run, dacs=None, gaincaps=None, folder=None, force=False):
 
 def analyze_trimfile(run, force=False):
     """The trimfile step without detector, see write_trim_files."""
-    return write_trim_files(run, force=force)
+    written = []
+    base = write_trim_files(run, force=force, written=written)
+    print(report.trimfile_report(run, written, loaded=False))
+    return base
 
 
 def analyze_verify(run, force=False):

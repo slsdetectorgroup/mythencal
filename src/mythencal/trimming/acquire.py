@@ -222,11 +222,11 @@ def write_and_load_trim_files(det, run):
     det.set_counters([0, 1, 2])
     det.set_thresholds(vth)
     det.set_dac("vtrim", vtrim)
-    print("*** AFTER TRIMMING ***")
-    for imod in range(len(vth)):
-        print("MODULE", imod, "THRESHOLD IS", vth[imod], "VTRIM IS", vtrim[imod])
-    base = write_trim_files(run, dacs=det.dacs(), gaincaps=det.gaincaps)
+    print(report.header("trimfile"))
+    written = []
+    base = write_trim_files(run, dacs=det.dacs(), gaincaps=det.gaincaps, written=written)
     det.load_trimbits(base)
+    print(report.trimfile_report(run, written, loaded=True))
     return base
 
 
