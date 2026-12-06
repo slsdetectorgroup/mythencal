@@ -161,11 +161,11 @@ def analyze_threshold(run, force=False):
     """Fit the untrimmed threshold scan; target threshold per module and
     target counts per channel."""
     if run.has_scan("threshold"):                  # without one the fit says so
-        print(report.scan_line(f"vth{run.config['counter'] + 1}", run.read("threshold", "values"),
-                               run.attrs("threshold").get("acquired")))
+        report.out(report.scan_line(f"vth{run.config['counter'] + 1}", run.read("threshold", "values"),
+                                    run.attrs("threshold").get("acquired")))
     vth, counts, fit = _fit_modules(run, "threshold", run.config["nsigma"])
     run.write_results("threshold", vth=vth, counts=counts, fit=fit)
-    print(report.threshold_report(run, vth, counts, fit))
+    report.out(report.threshold_report(run, vth, counts, fit))
     return vth
 
 
@@ -174,7 +174,7 @@ def analyze_vtrim(run, force=False):
     run.require("threshold", "vth", "counts")
     cfg = run.config
     values, data, valid = run.read_scan("vtrim")
-    print(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired")))
+    report.out(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired")))
     _check_used(run, "vtrim", "vth", "threshold", force)
     _warn_lost("vtrim", valid)
     counts = run.read("threshold", "counts")
@@ -189,7 +189,7 @@ def analyze_vtrim(run, force=False):
             data[imod], values[0], values[-1], counts[imod].copy(), chanmask[imod], cfg["nsigma_vtrim"],
             return_channels=True)
     run.write_results("vtrim", vtrim=vtrim, per_channel=per_channel)
-    print(report.vtrim_report(run))
+    report.out(report.vtrim_report(run))
     return vtrim
 
 
@@ -198,7 +198,7 @@ def analyze_trimbits(run, force=False):
     run.require("threshold", "vth", "counts")
     run.require("vtrim", "vtrim")
     values, data, valid = run.read_scan("trimbits")
-    print(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired")))
+    report.out(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired")))
     _check_used(run, "trimbits", "vth", "threshold", force)
     _check_used(run, "trimbits", "vtrim", "vtrim", force)
     _warn_lost("trimbits", valid)
@@ -209,7 +209,7 @@ def analyze_trimbits(run, force=False):
     for imod in range(nmod):
         trimbits[imod] = find_trimbits(data[imod], counts[imod], values[0], values[-1])
     run.write_results("trimbits", trimbits=trimbits)
-    print(report.trimbits_report(run, trimbits))
+    report.out(report.trimbits_report(run, trimbits))
     return trimbits
 
 
@@ -279,7 +279,7 @@ def analyze_trimfile(run, force=False):
     """The trimfile step without detector, see write_trim_files."""
     written = []
     base = write_trim_files(run, force=force, written=written)
-    print(report.trimfile_report(run, written, loaded=False))
+    report.out(report.trimfile_report(run, written, loaded=False))
     return base
 
 
@@ -288,12 +288,12 @@ def analyze_verify(run, force=False):
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         run.require(source, name)
     values = run.read_scan("verify")[0]
-    print(report.scan_line(f"vth{run.config['counter'] + 1}", values, run.attrs("verify").get("acquired")))
+    report.out(report.scan_line(f"vth{run.config['counter'] + 1}", values, run.attrs("verify").get("acquired")))
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         _check_used(run, "verify", name, source, force)
     vth, counts, fit = _fit_modules(run, "verify", 0)
     run.write_results("verify", fit=fit)
-    print(report.verify_report(run, fit))
+    report.out(report.verify_report(run, fit))
     return fit
 
 
@@ -308,7 +308,7 @@ def analyze_step(run, step, force=False, header=True):
     if step not in ANALYSIS:
         raise KeyError(f"unknown step '{step}', the steps are {', '.join(STEPS)}")
     if header:
-        print(report.header(step))
+        report.out(report.header(step))
     return ANALYSIS[step](run, force=force)
 
 
@@ -361,7 +361,7 @@ def continue_run(cfg, gain, notes=None):
     for key, (was, now) in changed.items():
         note = report.changed_note(key) if key == "chanmask" else report.changed_note(key, was, now)
         if notes is None:
-            print(note)
+            report.out(note)
         else:
             notes.append(note)
     return run
@@ -374,7 +374,7 @@ def analyze_config(cfg, gain):
     notes = []
     run = continue_run(cfg, gain, notes)
     report.set_verbose(cfg["verbose"])
-    print(report.opening(run, cfg["steps"], "analysis only, no detector", notes))
+    report.out(report.opening(run, cfg["steps"], "analysis only, no detector", notes))
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
     viewers = []
     try:
@@ -383,7 +383,7 @@ def analyze_config(cfg, gain):
             if cfg["plot"]:
                 viewers.extend(plot_step(run, step))
     finally:
-        print(report.closing(run))
+        report.out(report.closing(run))
     return run, viewers
 
 

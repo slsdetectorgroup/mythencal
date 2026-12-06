@@ -1,4 +1,8 @@
+import io
+
 import numpy as np
+import pytest
+from rich.console import Console
 
 from mythencal import fit_scurve as fsc
 from mythencal.trimming import report
@@ -22,13 +26,13 @@ def rows(fits, counts, vth, chanmask=None):
 
 def test_table_is_right_aligned():
     text = report.table(("module", "no fit"), [[0, 12], [10, 3]])
-    assert text.splitlines() == ["  module  no fit", "       0      12", "      10       3"]
+    assert text.plain.splitlines() == ["  module  no fit", "       0      12", "      10       3"]
 
 
 def test_table_with_left_aligned_columns():
     text = report.table(("module", "written", "file"), [[0, "new", "a.sn0001"], [1, "unchanged", "b.sn0002"]],
                         left=("written", "file"))
-    assert text.splitlines() == ["  module  written    file", "       0  new        a.sn0001",
+    assert text.plain.splitlines() == ["  module  written    file", "       0  new        a.sn0001",
                                  "       1  unchanged  b.sn0002"]
 
 
@@ -173,3 +177,53 @@ def test_verify_warnings():
     assert warnings[3].startswith("module 4: rms ")              # the far channels widen it
     assert warnings[4] == "module 4: 100 of 1280 channels are far from the trimmed threshold"
     assert warnings[5] == "module 5: no channel could be fitted with the trimbits loaded"
+
+
+# ------------------------------------------------------------ highlighting
+def styled(text):
+    """The pieces of a rich Text that have a style, as {piece: style}."""
+    return {text.plain[span.start:span.end]: str(span.style) for span in text.spans if str(span.style)}
+
+
+def printed(*parts, terminal=False):
+    out = io.StringIO()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(report, "console", Console(file=out, highlight=False, markup=False, emoji=False, width=40,
+                                              force_terminal=terminal,
+                                              color_system="truecolor" if terminal else None))
+        report.out(*parts)
+    return out.getvalue()
+
+
+def test_a_warning_knows_its_cell_which_stands_out_in_the_table():
+    good, counts = module()
+    low, low_counts = module(ampl=1200.0)
+    table, warnings = rows([good, low], [counts, low_counts], [1210, 1210])
+    assert [(w, w.row, w.column) for w in warnings] == [
+        ("module 1: target counts 600 are below the recommended 1000", 1, "target counts")]
+    text = report.table(report.THRESHOLD_COLUMNS, table, flagged={(1, "target counts")})
+    header, first, second = text.plain.splitlines()
+    assert first.split()[7] == "1500" and second.split()[7] == "600"
+    cells = styled(text)
+    assert cells.pop("          600") == report.WARN                # the cell, padded to the width of its column
+    assert set(cells.values()) == {"dim"} and " ".join(cells).split() == header.split()
+
+
+def test_a_missing_value_is_dim():
+    text = report.table(("module", "median"), [[0, "-"], [1, 12]])
+    assert styled(text) == {"module": "dim", "median": "dim", "     -": "dim"}
+
+
+def test_the_report_is_plain_text_off_a_terminal_and_coloured_on_one():
+    line = report._warning_line("module 1: [x] of :1: channels are at trimbit 63, " + "a long line" * 5)
+    plain = printed(line)
+    assert plain == line.plain + "\n" and "[x] of :1:" in plain          # not wrapped at 40, no markup read
+    assert "\x1b[" not in plain
+    coloured = printed(line, terminal=True)
+    assert "\x1b[" in coloured and "WARNING" in coloured and coloured.count("\n") == 1
+
+
+def test_track_gives_the_values_without_a_bar_off_a_terminal(capsys):
+    assert list(report.track(range(5), "scan vth1")) == [0, 1, 2, 3, 4]
+    assert list(report.track(range(5), "scan vth1", show=False)) == [0, 1, 2, 3, 4]
+    assert capsys.readouterr().out == ""

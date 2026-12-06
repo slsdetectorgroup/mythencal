@@ -31,11 +31,6 @@ from .analysis import analyze_step, continue_run, ordered, plot_step, trim_file_
 from .detector import COUNTER_DAC
 from .run import NCHAN, STEPS, TrimRun, scan_values
 
-try:
-    from tqdm import tqdm
-except ImportError:  # the progress bar is optional
-    tqdm = None
-
 
 DAC_SETTLE = 0.05   # seconds between setting the dac and starting the detector
 
@@ -67,7 +62,7 @@ def scan(det, rx, dac, start, stop, step, progress=True):
     the counts (nmod, nsteps, nchan) and valid (nmod, nsteps), which is False
     for a frame that was not received; its counts are zero.
 
-    Shows a tqdm progress bar over the steps when tqdm is installed."""
+    Shows a progress bar over the steps (see report.track)."""
     nmod = det.nmod
     values = range(start, stop + step, step)
     nsteps = len(values)
@@ -77,9 +72,8 @@ def scan(det, rx, dac, start, stop, step, progress=True):
     caught = 0
     det.start_receiver()
     name = f"scan {dac}"
-    steps = tqdm(values, desc=name, unit="step") if progress and tqdm is not None else values
     t_scan = time.perf_counter()
-    for value in steps:
+    for value in report.track(values, name, show=progress):
         if dac == "trimbits":
             det.set_trimval(value)
         else:
@@ -220,11 +214,11 @@ def write_and_load_trim_files(det, run):
     det.set_counters([0, 1, 2])
     det.set_thresholds(vth)
     det.set_dac("vtrim", vtrim)
-    print(report.header("trimfile"))
+    report.out(report.header("trimfile"))
     written = []
     base = write_trim_files(run, dacs=det.dacs(), gaincaps=det.gaincaps, written=written)
     det.load_trimbits(base)
-    print(report.trimfile_report(run, written, loaded=True))
+    report.out(report.trimfile_report(run, written, loaded=True))
     return base
 
 
@@ -271,7 +265,7 @@ def run_step(det, rx, run, step, analyze_only=False, plot=True, force=False):
         write_and_load_trim_files(det, run)
     else:
         if not analyze_only:
-            print(report.header(step))                 # before the scan; the analysis does not repeat it
+            report.out(report.header(step))            # before the scan; the analysis does not repeat it
             ACQUIRE[step](det, rx, run)
         analyze_step(run, step, force=force, header=analyze_only)
     if plot and step != "trimfile":
@@ -312,9 +306,9 @@ def trim_config(det, rx, cfg, gain):
         run = continue_run(cfg, gain, notes)
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
     report.set_verbose(cfg["verbose"])
-    print(report.opening(run, steps, how, notes))
+    report.out(report.opening(run, steps, how, notes))
     try:
         run_steps(det, rx, run, steps, analyze_only=cfg["analyze_only"], plot=cfg["plot"], force=cfg["force"])
     finally:
-        print(report.closing(run))
+        report.out(report.closing(run))
     return run

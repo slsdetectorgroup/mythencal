@@ -15,12 +15,12 @@ dependencies = [
     "matplotlib",
     "numpy",
     "pyzmq",
+    "rich",
     "scipy",
 ]
 
 [project.optional-dependencies]
 detector = ["slsdet>=9.2,<11"]
-progress = ["tqdm"]
 test = ["pytest"]
 
 [project.scripts]

@@ -6,11 +6,19 @@ produced reasonable data.
 The details that only matter when something went wrong (the noise cut of
 the fit, the timing of a scan) are printed with ``verbose = true`` in the
 configuration file.
+
+On a terminal the lines and cells that need attention are coloured and a
+scan shows a progress bar; redirected to a file the output is plain text.
 """
 
 from pathlib import Path
 
 import numpy as np
+from rich.console import Console
+from rich.progress import (BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn,
+                           TimeRemainingColumn)
+from rich.text import Text
+from rich.theme import Theme
 
 from .. import fit_scurve as fsc
 from . import plot
@@ -33,8 +41,65 @@ TITLES = {"threshold": "threshold scan with trimbits 0",
           "trimfile": "write the trimbit files and load them",
           "verify": "threshold scan with the trimbits loaded"}
 
+WARN = "bold dark_orange3"   # the word WARNING and the cells of a table that a warning is about
+STATUS_STYLE = {"done": "green", "stale": "dark_orange3", "missing": "red"}
+SUMMARY_FLAGS = {("trimbits", "median"): "median trimbit",     # (step, column) of a warning: the column of
+                 ("verify", "rms after"): "rms after"}         # the summary that shows the same number
+
 verbose = False
-_warnings = {}               # step: warnings printed since the opening of the run
+_warnings = {}               # step: the warnings printed since the opening of the run
+
+# Strings are printed as they are (a path may hold [ or :), the styles come with rich Text;
+# the numbers of the progress bar are not coloured
+console = Console(highlight=False, markup=False, emoji=False,
+                  theme=Theme({f"progress.{name}": "none" for name in ("download", "elapsed", "remaining")}))
+
+
+def out(*parts):
+    """Print text of the report; a line is never wrapped or shortened to
+    the width of the terminal."""
+    console.print(*parts, soft_wrap=True)
+
+
+def track(values, name, show=True):
+    """Iterate over the ``values`` of the scan ``name`` with a progress bar.
+    The bar is only drawn on a terminal, and what is printed during the scan
+    goes above it."""
+    if not (show and console.is_terminal):
+        yield from values
+        return
+    bar = BarColumn(bar_width=max(5, min(40, console.width - 52)))      # the other columns are not shortened
+    with Progress(TextColumn("  {task.description}"), bar, MofNCompleteColumn(), TextColumn("steps"),
+                  TimeElapsedColumn(), TextColumn("left"), TimeRemainingColumn(), console=console) as bar:
+        yield from bar.track(values, description=name)
+
+
+class Flagged(str):
+    """The text of a warning that knows the cell it is about: the ``row``
+    and the name of the ``column`` of the table of its step."""
+
+    def __new__(cls, text, row, column):
+        self = super().__new__(cls, text)
+        self.row, self.column = row, column
+        return self
+
+
+def _flag(warnings, imod, column, text):
+    """Add a warning on a module, about its cell in ``column``."""
+    warnings.append(Flagged(f"module {imod}: {text}", imod, column))
+
+
+def _lines(lines):
+    return Text("\n").join(Text(line) if isinstance(line, str) else line for line in lines)
+
+
+def _labelled(label, text, width=0):
+    """A line that starts with a dim ``label``, padded to ``width``."""
+    return Text.assemble("  ", (label.ljust(width), "dim"), "  ", text)
+
+
+def _warning_line(text):
+    return Text.assemble("  ", ("WARNING", WARN), f" {text}")
 
 
 def set_verbose(on):
@@ -46,23 +111,27 @@ def set_verbose(on):
 def detail(*args):
     """A line that is only printed with ``verbose``."""
     if verbose:
-        print(*args)
+        out(*args)
 
 
 def warning(step, text):
     """Print a warning of ``step`` and count it for the summary of the run."""
-    _warnings[step] = _warnings.get(step, 0) + 1
-    print(f"  WARNING {text}")
+    _warnings.setdefault(step, []).append(text)
+    out(_warning_line(text))
 
 
 def _block(step, columns, rows, warnings, left=()):
-    """Text of the table of a step and its warnings, which are counted; a
-    blank line ends the block."""
-    lines = ["", table(columns, rows, left=left)]
+    """Text of the table of a step and its warnings, which are counted; the
+    cells the warnings are about stand out. A blank line ends the block."""
+    lines = ["", table(columns, rows, left=left, flagged=_cells(warnings))]
     if warnings:
-        _warnings[step] = _warnings.get(step, 0) + len(warnings)
-        lines += [""] + [f"  WARNING {w}" for w in warnings]
-    return "\n".join(lines + [""])
+        _warnings.setdefault(step, []).extend(warnings)
+        lines += [""] + [_warning_line(w) for w in warnings]
+    return _lines(lines + [""])
+
+
+def _cells(warnings):
+    return {(w.row, w.column) for w in warnings if isinstance(w, Flagged)}
 
 
 def _value(v):
@@ -71,8 +140,9 @@ def _value(v):
 
 def changed_note(key, was=None, now=None):
     """A setting of the analysis that differs from the one in the run file."""
-    return (f"NOTE {key} changed" + ("" if was is None else f" from {_value(was)} to {_value(now)}")
-            + ": it takes effect in the steps that are analysed again")
+    return Text.assemble(("NOTE", "cyan"), f" {key} changed",
+                         "" if was is None else f" from {_value(was)} to {_value(now)}",
+                         ": it takes effect in the steps that are analysed again")
 
 
 def opening(run, steps, how, notes=()):
@@ -81,12 +151,12 @@ def opening(run, steps, how, notes=()):
     steps to run and the ``notes``. The warnings are counted from here."""
     _warnings.clear()
     cfg = run.config
-    lines = [f"Trimming {cfg['name']}, index {cfg['findex']}",
-             f"  run file  {run.path} ({how})",
-             f"  detector  {run.nmod} module{'s' if run.nmod != 1 else ''}, counter {cfg['counter']},"
-             f" exposure {cfg['exptime']:g} s, high voltage {cfg['highvoltage']} V",
-             f"  steps     {', '.join(steps)}"]
-    return "\n".join(lines + [f"  {note}" for note in notes] + [""])
+    lines = [Text(f"Trimming {cfg['name']}, index {cfg['findex']}", style="bold"),
+             _labelled("run file", f"{run.path} ({how})", 8),
+             _labelled("detector", f"{run.nmod} module{'s' if run.nmod != 1 else ''}, counter {cfg['counter']},"
+                                   f" exposure {cfg['exptime']:g} s, high voltage {cfg['highvoltage']} V", 8),
+             _labelled("steps", ", ".join(steps), 8)]
+    return _lines(lines + [Text.assemble("  ", note) for note in notes] + [""])
 
 
 SUMMARY_COLUMNS = ("module", "serial", "threshold", "vtrim", "median trimbit", "rms before", "rms after")
@@ -123,33 +193,47 @@ def summary_rows(run):
 
 def closing(run):
     """The block that closes a run: the summary table (see summary_rows),
-    the state of every step and the warnings printed since the opening."""
+    the state of every step and the warnings printed since the opening,
+    whose numbers stand out in the table."""
     cfg = run.config
-    counted = [f"{n} in step {STEPS.index(step) + 1} ({step})" for step, n in
-               sorted(_warnings.items(), key=lambda item: STEPS.index(item[0]))]
-    return "\n".join([f"Summary of {cfg['name']}, index {cfg['findex']}", "",
-                      table(SUMMARY_COLUMNS, summary_rows(run)), "",
-                      "  steps     " + ", ".join(f"{step} {run.status(step)}" for step in STEPS),
-                      "  warnings  " + (", ".join(counted) if counted else "none")])
+    counted = [Text.assemble((str(len(warnings)), WARN), f" in step {STEPS.index(step) + 1} ({step})")
+               for step, warnings in sorted(_warnings.items(), key=lambda item: STEPS.index(item[0]))]
+    flagged = {(row, SUMMARY_FLAGS[step, column]) for step, warnings in _warnings.items()
+               for row, column in _cells(warnings) if (step, column) in SUMMARY_FLAGS}
+    states = [Text.assemble(f"{step} ", (status, STATUS_STYLE.get(status, "")))
+              for step, status in ((step, run.status(step)) for step in STEPS)]
+    return _lines([Text(f"Summary of {cfg['name']}, index {cfg['findex']}", style="bold"), "",
+                   table(SUMMARY_COLUMNS, summary_rows(run), flagged=flagged), "",
+                   _labelled("steps", Text(", ").join(states), 8),
+                   _labelled("warnings", Text(", ").join(counted) if counted else Text("none", style="green"), 8)])
 
 
 def header(step):
-    return f"Step {STEPS.index(step) + 1} of {len(STEPS)}, {step}: {TITLES[step]}"
+    return Text(f"Step {STEPS.index(step) + 1} of {len(STEPS)}, {step}: {TITLES[step]}", style="bold")
 
 
-def table(columns, rows, indent="  ", left=()):
+def table(columns, rows, indent="  ", left=(), flagged=()):
     """Text of a table with right-aligned columns, two spaces apart; the
-    columns named in ``left`` are left-aligned."""
+    columns named in ``left`` are left-aligned. The cells in ``flagged``,
+    (index of the row, name of the column), stand out as a warning does."""
     cells = [[str(c) for c in columns]] + [[str(c) for c in row] for row in rows]
     widths = [max(len(row[i]) for row in cells) for i in range(len(columns))]
-    align = [str.ljust if c in left else str.rjust for c in columns]
-    return "\n".join(indent + "  ".join(a(c, w) for a, c, w in zip(align, row, widths)).rstrip() for row in cells)
+    lines = []
+    for irow, row in enumerate(cells):
+        line = Text(indent)
+        for icol, (name, cell, width) in enumerate(zip(columns, row, widths)):
+            style = "dim" if irow == 0 or cell == "-" else WARN if (irow - 1, name) in flagged else ""
+            line.append("  " if icol else "")
+            line.append(cell.ljust(width) if name in left else cell.rjust(width), style=style)
+        line.rstrip()
+        lines.append(line)
+    return _lines(lines)
 
 
 def scan_line(name, values, acquired):
     """One line on the recorded scan of a step."""
-    return (f"  scan  {name} {values[0]:g} to {values[-1]:g} in {len(values)} steps"
-            + (f", taken {acquired}" if acquired else ""))
+    return _labelled("scan", f"{name} {values[0]:g} to {values[-1]:g} in {len(values)} steps"
+                             + (f", taken {acquired}" if acquired else ""))
 
 
 def threshold_rows(serials, chanmask, vth, counts, fit):
@@ -166,17 +250,17 @@ def threshold_rows(serials, chanmask, vth, counts, fit):
         nchan = int((~masked).sum())
         if not good.any():
             rows.append([imod, f"{int(serials[imod]):04d}", nofit, int(masked.sum()), "-", "-", "-", "-", int(vth[imod])])
-            warnings.append(f"module {imod}: no channel could be fitted, there is no target threshold")
+            _flag(warnings, imod, "no fit", "no channel could be fitted, there is no target threshold")
             continue
         median, rms = float(np.median(flex[good])), float(np.std(flex[good]))
         target = float(np.median(counts[imod][good]))
         rows.append([imod, f"{int(serials[imod]):04d}", nofit, int(masked.sum()), f"{median:.1f}", f"{rms:.1f}",
                      f"{np.median(fit[imod]['ampl'][good]):.0f}", f"{target:.0f}", int(vth[imod])])
         if nofit > MAX_NOFIT * nchan:
-            warnings.append(f"module {imod}: {nofit} of {nchan} channels could not be fitted")
+            _flag(warnings, imod, "no fit", f"{nofit} of {nchan} channels could not be fitted")
         if target < MIN_TARGET_COUNTS:
-            warnings.append(f"module {imod}: target counts {target:.0f} are below the recommended"
-                            f" {MIN_TARGET_COUNTS}")
+            _flag(warnings, imod, "target counts", f"target counts {target:.0f} are below the recommended"
+                  f" {MIN_TARGET_COUNTS}")
     return rows, warnings
 
 
@@ -208,16 +292,16 @@ def vtrim_rows(serials, vth, counts, vt):
         start = [imod, f"{int(serials[imod]):04d}", int(vth[imod]), masked]
         if not (counts[imod][chan] > 0).any():
             rows.append(start + ["-", "-", "-", "-", chosen])
-            warnings.append(f"module {imod}: no channel to choose the vtrim from, it is the default {chosen}")
+            _flag(warnings, imod, "vtrim", f"no channel to choose the vtrim from, it is the default {chosen}")
             continue
         below = int(((cross < chosen) & ~never).sum())
         rows.append(start + [int(never.sum()), f"{median:.0f}", f"{sigma:.0f}", below, chosen])
         if never.sum() > MAX_OFF_VTRIM * len(chan):
-            warnings.append(f"module {imod}: {int(never.sum())} of {len(chan)} channels never reach their target"
-                            " counts in the scan")
+            _flag(warnings, imod, "never", f"{int(never.sum())} of {len(chan)} channels never reach their target"
+                  " counts in the scan")
         if below > MAX_OFF_VTRIM * len(chan):
-            warnings.append(f"module {imod}: {below} of {len(chan)} channels reach their target counts below"
-                            f" the chosen vtrim {chosen}")
+            _flag(warnings, imod, "below", f"{below} of {len(chan)} channels reach their target counts below"
+                  f" the chosen vtrim {chosen}")
     return rows, warnings
 
 
@@ -250,10 +334,10 @@ def trimbits_rows(serials, chanmask, vtrim, trimbits):
         rows.append(start + [f"{median:.0f}", f"{np.std(tb):.1f}", ends[0], ends[63]])
         for end, n in ends.items():
             if n > MAX_AT_END * len(tb):
-                warnings.append(f"module {imod}: {n} of {len(tb)} channels are at trimbit {end}")
+                _flag(warnings, imod, f"at {end}", f"{n} of {len(tb)} channels are at trimbit {end}")
         if not MEDIAN_TRIMBIT[0] <= median <= MEDIAN_TRIMBIT[1]:
-            warnings.append(f"module {imod}: median trimbit {median:.0f} is near the end of the range, the vtrim"
-                            f" {int(vtrim[imod])} does not suit the module")
+            _flag(warnings, imod, "median", f"median trimbit {median:.0f} is near the end of the range, the vtrim"
+                  f" {int(vtrim[imod])} does not suit the module")
     return rows, warnings
 
 
@@ -277,9 +361,9 @@ def trimfile_report(run, written, loaded):
     vth, vtrim = dacs[dac_index(f"vth{run.config['counter'] + 1}")], dacs[dac_index("vtrim")]
     rows = [[imod, f"{int(sn):04d}", int(vth[imod]), int(vtrim[imod]), written[imod], files[imod].name]
             for imod, sn in enumerate(run.serials)]
-    return "\n".join([f"  folder  {files[0].parent}",
-                      "  loaded into the detector" if loaded else "  not loaded: no detector",
-                      "", table(TRIMFILE_COLUMNS, rows, left=("written", "file")), ""])
+    return _lines([_labelled("folder", str(files[0].parent)),
+                   "  loaded into the detector" if loaded else "  not loaded: no detector",
+                   "", table(TRIMFILE_COLUMNS, rows, left=("written", "file")), ""])
 
 
 VERIFY_COLUMNS = ("module", "serial", "no fit", "masked", "target", "median", "offset", "rms before", "rms after",
@@ -306,22 +390,22 @@ def verify_rows(serials, chanmask, vth, before, after):
         text_before = "-" if rms_before is None else f"{rms_before:.1f}"
         if not good.any():
             rows.append(start + ["-", "-", text_before, "-", "-"])
-            warnings.append(f"module {imod}: no channel could be fitted with the trimbits loaded")
+            _flag(warnings, imod, "no fit", "no channel could be fitted with the trimbits loaded")
             continue
         median, rms = float(np.median(flex[good])), float(np.std(flex[good]))
         offset = median - vth[imod]
         outliers = int((np.abs(flex[good] - median) > OUTLIER * plot.spread(flex[good])).sum())
         rows.append(start + [f"{median:.1f}", f"{offset:+.1f}", text_before, f"{rms:.1f}", outliers])
         if nofit > MAX_NOFIT * nchan:
-            warnings.append(f"module {imod}: {nofit} of {nchan} channels could not be fitted")
+            _flag(warnings, imod, "no fit", f"{nofit} of {nchan} channels could not be fitted")
         if rms_before is not None and rms > MAX_RMS_LEFT * rms_before:
-            warnings.append(f"module {imod}: rms {rms:.1f} after trimming is not much below the"
-                            f" {rms_before:.1f} before")
+            _flag(warnings, imod, "rms after", f"rms {rms:.1f} after trimming is not much below the"
+                  f" {rms_before:.1f} before")
         if rms_before is not None and abs(offset) > MAX_OFFSET * rms_before:
-            warnings.append(f"module {imod}: the trimmed threshold {median:.1f} is {abs(offset):.1f} from the"
-                            f" target {int(vth[imod])}")
+            _flag(warnings, imod, "offset", f"the trimmed threshold {median:.1f} is {abs(offset):.1f} from the"
+                  f" target {int(vth[imod])}")
         if outliers > MAX_OUTLIERS * nchan:
-            warnings.append(f"module {imod}: {outliers} of {nchan} channels are far from the trimmed threshold")
+            _flag(warnings, imod, "outliers", f"{outliers} of {nchan} channels are far from the trimmed threshold")
     return rows, warnings
 
 

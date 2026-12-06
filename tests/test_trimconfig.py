@@ -46,7 +46,6 @@ def quiet(f, *a, **k):
 def det(monkeypatch):
     """mythencal trim talks to a simulated detector; no exposure time is waited for."""
     monkeypatch.setattr(acquire, "DAC_SETTLE", 0)
-    monkeypatch.setattr(acquire, "tqdm", None)
     monkeypatch.setattr(acquire, "wait", lambda seconds: None)
     made = []
 

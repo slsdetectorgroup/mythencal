@@ -31,7 +31,6 @@ def detector(folder, **kwargs):
 @pytest.fixture(autouse=True)
 def fast_scans(monkeypatch):
     monkeypatch.setattr(acquire, "DAC_SETTLE", 0)
-    monkeypatch.setattr(acquire, "tqdm", None)
     fsc.sign = True
 
 
@@ -41,7 +40,6 @@ def trimmed(tmp_path_factory):
     folder = tmp_path_factory.mktemp("trim")
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(acquire, "DAC_SETTLE", 0)
-        mp.setattr(acquire, "tqdm", None)
         d, rx = detector(folder)
         run = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[] for _ in range(NMOD)])
         quiet(acquire.run_steps, wrap(d), rx, run, plot=False)
