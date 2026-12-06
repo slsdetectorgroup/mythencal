@@ -246,8 +246,8 @@ def test_step_1_prints_a_table_per_module(tmp_path, det, capsys):
     first, second = lines[start + 4].split(), lines[start + 5].split()
     assert [first[0], second[0]] == ["0", "1"] and len(first) == len(second) == 9
     for old in ("badchans", "MEAN", "Max", "done with fitting", "Automatic noise cut", "Could not fit",
-                "MODULE", "starting trimming", "***", "exposure "):
-        assert old not in out.split("\n  standard_")[0], old      # the summary of the run names the exposure
+                "MODULE", "starting trimming", "***", "overhead"):
+        assert old not in out, old
 
     # the details are there when asked for, and the header is printed once without a scan too
     cli.trim(str(write(tmp_path, steps=["threshold"], extra="analyze_only = true\nverbose = true")))
@@ -340,6 +340,38 @@ def test_step_5_prints_a_table_per_module(tmp_path, det, capsys):
     assert lines[start + 6] == ""
     for old in ("TRIMMED THRESHOLD", "THRESHOLD DISPERSION", "MODULE", "***", "badchans"):
         assert old not in out, old
+
+
+def test_a_run_opens_and_closes_with_a_block(tmp_path, det, capsys):
+    run = cli.trim(str(write(tmp_path, steps=["threshold", "vtrim"])))[0]
+    lines = capsys.readouterr().out.splitlines()
+    name = run.config["name"]
+    assert lines[:5] == [f"Trimming {name}, index 5", f"  run file  {run.path} (new)",
+                         "  detector  2 modules, counter 0, exposure 0.1 s, high voltage 200 V",
+                         "  steps     threshold, vtrim", ""]
+    end = lines.index(f"Summary of {name}, index 5")
+    assert lines[end + 2].split() == ["module", "serial", "threshold", "vtrim", "median", "trimbit", "rms", "before",
+                                      "rms", "after"]
+    vth, vtrim, flex = run.read("threshold", "vth"), run.read("vtrim", "vtrim"), run.read("threshold", "fit")["flex"]
+    for imod in (0, 1):
+        assert lines[end + 3 + imod].split() == [str(imod), f"{100 + imod:04d}", str(vth[imod]), str(vtrim[imod]),
+                                                 "-", f"{np.std(flex[imod][flex[imod] > 0]):.1f}", "-"]
+    assert lines[end + 6] == ("  steps     threshold done, vtrim done, trimbits missing, trimfile missing,"
+                              " verify missing")
+    nwarn = sum(line.startswith("  WARNING") for line in lines)
+    assert lines[end + 7] == (f"  warnings  {nwarn} in step 1 (threshold)" if nwarn else "  warnings  none")
+    assert lines[-1] == lines[end + 7] and str(run.path) not in "\n".join(lines[5:])
+
+    # continued, with the notes on what changed in the block; the warnings are counted anew
+    f = write(tmp_path, steps=["vtrim"], extra="nsigma_vtrim = 2")
+    cli.trim(str(f))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == f"  run file  {run.path} (continued)" and lines[3] == "  steps     vtrim"
+    assert lines[4] == "  NOTE nsigma_vtrim changed from 3 to 2: it takes effect in the steps that are analysed again"
+    assert lines[5] == "" and lines[-1] == "  warnings  none"
+    cli.trim(str(write(tmp_path, steps=["vtrim"], extra="nsigma_vtrim = 2\nanalyze_only = true")))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == f"  run file  {run.path} (analysis only, no detector)" and lines[4] == ""
 
 
 # ------------------------------------------------------------ mythencal plot

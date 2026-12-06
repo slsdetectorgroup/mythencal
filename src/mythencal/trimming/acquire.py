@@ -132,9 +132,7 @@ def new_run(det, name, minthr, maxthr, thrstep, nph, nsigma, chanmask, path=None
                   sign=bool(fsc.sign), write_raw=write_raw, **state, **extra)
     if path is None:
         path = Path(det.fpath) / f"{name}_{state['findex']}.h5"
-    run = TrimRun.create(path, config, det.serials, chanmask, det.dacs(), overwrite=True)
-    print("Trimming run file", run.path)
-    return run
+    return TrimRun.create(path, config, det.serials, chanmask, det.dacs(), overwrite=True)
 
 
 def apply_config(det, cfg):
@@ -308,13 +306,15 @@ def trim_config(det, rx, cfg, gain):
         run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
                       nsigma_vtrim=cfg["nsigma_vtrim"])
+        how, notes = "new", []
     else:
-        run = continue_run(cfg, gain)
-        print("continuing trimming", run.path, "steps", steps)
+        how, notes = "continued", []
+        run = continue_run(cfg, gain, notes)
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
     report.set_verbose(cfg["verbose"])
+    print(report.opening(run, steps, how, notes))
     try:
         run_steps(det, rx, run, steps, analyze_only=cfg["analyze_only"], plot=cfg["plot"], force=cfg["force"])
     finally:
-        print(run.summary())
+        print(report.closing(run))
     return run

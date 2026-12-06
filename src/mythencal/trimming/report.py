@@ -1,5 +1,6 @@
-"""What a trimming prints: for each step a header, a table with one row per
-module and warnings, enough to tell without the figures whether the step
+"""What a trimming prints: an opening block on the run, for each step a
+header, a table with one row per module and warnings, and a closing summary
+of the run, enough to tell without the figures whether the trimming
 produced reasonable data.
 
 The details that only matter when something went wrong (the noise cut of
@@ -33,6 +34,7 @@ TITLES = {"threshold": "threshold scan with trimbits 0",
           "verify": "threshold scan with the trimbits loaded"}
 
 verbose = False
+_warnings = {}               # step: warnings printed since the opening of the run
 
 
 def set_verbose(on):
@@ -45,6 +47,90 @@ def detail(*args):
     """A line that is only printed with ``verbose``."""
     if verbose:
         print(*args)
+
+
+def warning(step, text):
+    """Print a warning of ``step`` and count it for the summary of the run."""
+    _warnings[step] = _warnings.get(step, 0) + 1
+    print(f"  WARNING {text}")
+
+
+def _block(step, columns, rows, warnings, left=()):
+    """Text of the table of a step and its warnings, which are counted; a
+    blank line ends the block."""
+    lines = ["", table(columns, rows, left=left)]
+    if warnings:
+        _warnings[step] = _warnings.get(step, 0) + len(warnings)
+        lines += [""] + [f"  WARNING {w}" for w in warnings]
+    return "\n".join(lines + [""])
+
+
+def _value(v):
+    return f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)
+
+
+def changed_note(key, was=None, now=None):
+    """A setting of the analysis that differs from the one in the run file."""
+    return (f"NOTE {key} changed" + ("" if was is None else f" from {_value(was)} to {_value(now)}")
+            + ": it takes effect in the steps that are analysed again")
+
+
+def opening(run, steps, how, notes=()):
+    """The block that opens a run: its name, the run file and ``how`` it is
+    used ("new", "continued", ...), the detector settings of the scans, the
+    steps to run and the ``notes``. The warnings are counted from here."""
+    _warnings.clear()
+    cfg = run.config
+    lines = [f"Trimming {cfg['name']}, index {cfg['findex']}",
+             f"  run file  {run.path} ({how})",
+             f"  detector  {run.nmod} module{'s' if run.nmod != 1 else ''}, counter {cfg['counter']},"
+             f" exposure {cfg['exptime']:g} s, high voltage {cfg['highvoltage']} V",
+             f"  steps     {', '.join(steps)}"]
+    return "\n".join(lines + [f"  {note}" for note in notes] + [""])
+
+
+SUMMARY_COLUMNS = ("module", "serial", "threshold", "vtrim", "median trimbit", "rms before", "rms after")
+
+
+def summary_rows(run):
+    """One row per module with the result of every step in the run file, a
+    dash where a step has none: target threshold, vtrim, median trimbit and
+    the rms of the fitted threshold before and after trimming, the last
+    three without the masked channels."""
+    def result(step, name):
+        return run.read(step, name) if run.has(step, name) else None
+
+    vth, vtrim, trimbits = result("threshold", "vth"), result("vtrim", "vtrim"), result("trimbits", "trimbits")
+    fits = [result("threshold", "fit"), result("verify", "fit")]
+    rows = []
+    for imod, serial in enumerate(run.serials):
+        def kept(values):
+            keep = np.ones(len(values), dtype=bool)
+            keep[list(run.chanmask[imod])] = False
+            return values[keep]
+
+        row = [imod, f"{int(serial):04d}", "-" if vth is None else int(vth[imod]),
+               "-" if vtrim is None else int(vtrim[imod])]
+        tb = None if trimbits is None else kept(trimbits[imod])
+        row.append("-" if tb is None or not len(tb) else f"{np.median(tb):.0f}")
+        for fit in fits:
+            flex = None if fit is None else kept(fit[imod]["flex"])
+            flex = None if flex is None else flex[flex > 0]
+            row.append("-" if flex is None or not len(flex) else f"{np.std(flex):.1f}")
+        rows.append(row)
+    return rows
+
+
+def closing(run):
+    """The block that closes a run: the summary table (see summary_rows),
+    the state of every step and the warnings printed since the opening."""
+    cfg = run.config
+    counted = [f"{n} in step {STEPS.index(step) + 1} ({step})" for step, n in
+               sorted(_warnings.items(), key=lambda item: STEPS.index(item[0]))]
+    return "\n".join([f"Summary of {cfg['name']}, index {cfg['findex']}", "",
+                      table(SUMMARY_COLUMNS, summary_rows(run)), "",
+                      "  steps     " + ", ".join(f"{step} {run.status(step)}" for step in STEPS),
+                      "  warnings  " + (", ".join(counted) if counted else "none")])
 
 
 def header(step):
@@ -102,10 +188,7 @@ def threshold_report(run, vth, counts, fit):
     """The table of step 1 and its warnings, as text; a blank line ends
     the block."""
     rows, warnings = threshold_rows(run.serials, run.chanmask, vth, counts, fit)
-    lines = ["", table(THRESHOLD_COLUMNS, rows)]
-    if warnings:
-        lines += [""] + [f"  WARNING {w}" for w in warnings]
-    return "\n".join(lines + [""])
+    return _block("threshold", THRESHOLD_COLUMNS, rows, warnings)
 
 
 VTRIM_COLUMNS = ("module", "serial", "threshold", "masked", "never", "median", "rms", "below", "vtrim")
@@ -143,10 +226,7 @@ def vtrim_report(run):
     block."""
     rows, warnings = vtrim_rows(run.serials, run.read("threshold", "vth"), run.read("threshold", "counts"),
                                 plot.read_vtrim(run.path))
-    lines = ["", table(VTRIM_COLUMNS, rows)]
-    if warnings:
-        lines += [""] + [f"  WARNING {w}" for w in warnings]
-    return "\n".join(lines + [""])
+    return _block("vtrim", VTRIM_COLUMNS, rows, warnings)
 
 
 TRIMBITS_COLUMNS = ("module", "serial", "vtrim", "masked", "median", "rms", "at 0", "at 63")
@@ -181,10 +261,7 @@ def trimbits_report(run, trimbits):
     """The table of step 3 and its warnings, as text; a blank line ends the
     block."""
     rows, warnings = trimbits_rows(run.serials, run.chanmask, run.read("vtrim", "vtrim"), trimbits)
-    lines = ["", table(TRIMBITS_COLUMNS, rows)]
-    if warnings:
-        lines += [""] + [f"  WARNING {w}" for w in warnings]
-    return "\n".join(lines + [""])
+    return _block("trimbits", TRIMBITS_COLUMNS, rows, warnings)
 
 
 TRIMFILE_COLUMNS = ("module", "serial", "threshold", "vtrim", "written", "file")
@@ -253,7 +330,4 @@ def verify_report(run, fit):
     block."""
     before = run.read("threshold", "fit") if run.has("threshold", "fit") else None
     rows, warnings = verify_rows(run.serials, run.chanmask, run.read("threshold", "vth"), before, fit)
-    lines = ["", table(VERIFY_COLUMNS, rows)]
-    if warnings:
-        lines += [""] + [f"  WARNING {w}" for w in warnings]
-    return "\n".join(lines + [""])
+    return _block("verify", VERIFY_COLUMNS, rows, warnings)

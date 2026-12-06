@@ -128,14 +128,15 @@ def _check_used(run, step, name, source_step, force):
     message = f"the {step} scan was {detail}"
     if not force:
         raise StepError(message + "; acquire the scan again")
-    print("WARNING:", message)
+    report.warning(step, message)
 
 
 def _warn_lost(step, valid):
     lost = np.argwhere(~valid)
     if len(lost):
-        print(f"WARNING: {len(lost)} frame(s) of the {step} scan were lost and are zero:",
-              ", ".join(f"module {m} step {s}" for m, s in lost[:10]), "..." if len(lost) > 10 else "")
+        report.warning(step, f"{len(lost)} frame(s) of the {step} scan were lost and are zero: "
+                             + ", ".join(f"module {m} step {s}" for m, s in lost[:10])
+                             + (" ..." if len(lost) > 10 else ""))
 
 
 def _fit_modules(run, step, nsigma):
@@ -328,10 +329,11 @@ def ordered(steps):
 
 
 # ---------------------------------------------------- configuration file
-def continue_run(cfg, gain):
+def continue_run(cfg, gain, notes=None):
     """The existing run file of a gain mode, with the analysis settings of
     the configuration. The settings the scans were recorded with must be the
-    ones of the configuration."""
+    ones of the configuration. The notes on analysis settings that changed
+    are added to the list ``notes``, or printed without one."""
     path = trimconfig.run_path(cfg, gain)
     if not path.is_file():
         raise StepError(f"{missing_run_file(path)}. The file name is made of the settings, gain, energy,"
@@ -357,8 +359,11 @@ def continue_run(cfg, gain):
         run.set_chanmask(chanmask)
     run.set_config(**new)
     for key, (was, now) in changed.items():
-        print(f"NOTE {key} changed" + ("" if key=="chanmask" else f" from {was} to {now}")
-              + ": it takes effect in the steps that are analysed again")
+        note = report.changed_note(key) if key == "chanmask" else report.changed_note(key, was, now)
+        if notes is None:
+            print(note)
+        else:
+            notes.append(note)
     return run
 
 
@@ -366,9 +371,10 @@ def analyze_config(cfg, gain):
     """Run the steps of the configuration ``cfg`` for one of its gain modes
     on the existing run file, without detector. Returns the TrimRun and the
     scan viewers of the figures."""
-    run = continue_run(cfg, gain)
+    notes = []
+    run = continue_run(cfg, gain, notes)
     report.set_verbose(cfg["verbose"])
-    print("analysing", run.path, "steps", cfg["steps"])
+    print(report.opening(run, cfg["steps"], "analysis only, no detector", notes))
     run.set_source(cfg.get("source", ""), cfg.get("source_file", ""))
     viewers = []
     try:
@@ -377,7 +383,7 @@ def analyze_config(cfg, gain):
             if cfg["plot"]:
                 viewers.extend(plot_step(run, step))
     finally:
-        print(run.summary())
+        print(report.closing(run))
     return run, viewers
 
 
