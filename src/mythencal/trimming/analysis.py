@@ -286,27 +286,14 @@ def analyze_verify(run, force=False):
     """Fit the threshold scan taken with the trimbit files loaded."""
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         run.require(source, name)
-    run.read_scan("verify")
+    values = run.read_scan("verify")[0]
+    print(report.scan_line(f"vth{run.config['counter'] + 1}", values, run.attrs("verify").get("acquired")))
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         _check_used(run, "verify", name, source, force)
     vth, counts, fit = _fit_modules(run, "verify", 0)
-    for imod in range(len(vth)):
-        flex = fit[imod]["flex"][fit[imod]["flex"] > 0]
-        print("MODULE", imod, "TRIMMED THRESHOLD median", np.median(flex) if len(flex) else 0,
-              "RMS", np.std(flex) if len(flex) else 0)
     run.write_results("verify", fit=fit)
-    report_dispersion(run)
+    print(report.verify_report(run, fit))
     return fit
-
-
-def report_dispersion(run):
-    for label, step in (("before", "threshold"), ("after", "verify")):
-        if run.has(step, "fit"):
-            flex = run.read(step, "fit")["flex"]
-            v = flex[flex > 0]
-            if len(v):
-                print("THRESHOLD DISPERSION", label, "trimming: median", np.median(v), "RMS", np.std(v),
-                      "channels", len(v))
 
 
 ANALYSIS = {"threshold": analyze_threshold, "vtrim": analyze_vtrim, "trimbits": analyze_trimbits,
@@ -319,9 +306,7 @@ def analyze_step(run, step, force=False, header=True):
     printed, before its scan."""
     if step not in ANALYSIS:
         raise KeyError(f"unknown step '{step}', the steps are {', '.join(STEPS)}")
-    if step not in report.TITLES:
-        print(f"*** Analysing step {step}")
-    elif header:
+    if header:
         print(report.header(step))
     return ANALYSIS[step](run, force=force)
 

@@ -320,6 +320,28 @@ def test_step_4_prints_the_files(tmp_path, det, capsys):
     assert [lines[start + 5 + imod].split()[4] for imod in (0, 1)] == ["unchanged", "unchanged"]
 
 
+def test_step_5_prints_a_table_per_module(tmp_path, det, capsys):
+    run = quiet(cli.trim, str(write(tmp_path, steps=["threshold", "vtrim", "trimbits", "trimfile"])))[0]
+    capsys.readouterr()
+    cli.trim(str(write(tmp_path, steps=["verify"])))
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    start = lines.index("Step 5 of 5, verify: threshold scan with the trimbits loaded")
+    assert lines[start + 1].startswith("  scan  vth1 1500 to 1000 in 101 steps, taken ")
+    assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "target", "median", "offset", "rms",
+                                        "before", "rms", "after", "outliers"]
+    vth, before, after = run.read("threshold", "vth"), run.read("threshold", "fit"), run.read("verify", "fit")
+    for imod in (0, 1):
+        row = lines[start + 4 + imod].split()
+        b, a = (f[imod]["flex"][f[imod]["flex"] > 0] for f in (before, after))
+        assert row[:5] == [str(imod), f"{100 + imod:04d}", str((after[imod]["flex"] <= 0).sum()), "0", str(vth[imod])]
+        assert row[5:9] == [f"{np.median(a):.1f}", f"{np.median(a) - vth[imod]:+.1f}", f"{np.std(b):.1f}",
+                            f"{np.std(a):.1f}"]
+    assert lines[start + 6] == ""
+    for old in ("TRIMMED THRESHOLD", "THRESHOLD DISPERSION", "MODULE", "***", "badchans"):
+        assert old not in out, old
+
+
 # ------------------------------------------------------------ mythencal plot
 def test_plot_takes_the_configuration_file(tmp_path, det):
     f = write(tmp_path)

@@ -247,7 +247,6 @@ def acquire_verify(det, rx, run):
     det.set_thresholds(None, counter=ic)
     start, stop, step = cfg["threshold_scan"]
     off = cfg["verify_offset"]
-    print("*** Threshold scan with the trimbits loaded, counter", ic)
     values, data, valid = _scan(det, rx, run, "trimmed", COUNTER_DAC[ic], (start + off, stop + off, step))
     run.write_scan("verify", values, data, valid, vth=run.read("threshold", "vth"),
                    vtrim=run.read("vtrim", "vtrim"), trimbits=run.read("trimfile", "trimbits"))
@@ -274,8 +273,7 @@ def run_step(det, rx, run, step, analyze_only=False, plot=True, force=False):
         write_and_load_trim_files(det, run)
     else:
         if not analyze_only:
-            if step in report.TITLES:
-                print(report.header(step))             # before the scan; the analysis does not repeat it
+            print(report.header(step))                 # before the scan; the analysis does not repeat it
             ACQUIRE[step](det, rx, run)
         analyze_step(run, step, force=force, header=analyze_only)
     if plot and step != "trimfile":

@@ -132,3 +132,44 @@ def test_trimbits_rows_and_warnings():
                         " 1002 does not suit the module"]
     table, warnings = report.trimbits_rows([100], [list(range(NCHAN))], [1000], np.array([good]))
     assert table == [[0, "0100", 1000, NCHAN, "-", "-", "-", "-"]] and warnings == []
+
+
+def fitted(flex, rms, seed):
+    fit = np.zeros(NCHAN, dtype=fsc.FIT_DTYPE)
+    fit["flex"] = np.random.default_rng(seed).normal(flex, rms, NCHAN)
+    return fit
+
+
+def test_verify_rows_of_a_good_module():
+    before, after = fitted(1150, 20, 0), fitted(1210.4, 1, 1)
+    after["flex"][:2] = 1250                                     # two channels the trimming did not bring in
+    (row,), warnings = report.verify_rows([100], [[]], [1210], np.array([before]), np.array([after]))
+    b, a = before["flex"], after["flex"]
+    assert row == [0, "0100", 0, 0, 1210, f"{np.median(a):.1f}", f"{np.median(a) - 1210:+.1f}", f"{np.std(b):.1f}",
+                   f"{np.std(a):.1f}", 2]
+    assert warnings == []
+    # without the fit of step 1 there is nothing to compare with
+    (row,), warnings = report.verify_rows([100], [[]], [1210], None, np.array([after]))
+    assert row[7] == "-" and warnings == []
+
+
+def test_verify_warnings():
+    before = fitted(1150, 20, 0)
+    wide, off, nofit = fitted(1210, 15, 1), fitted(1230, 1, 2), fitted(1210, 1, 3)
+    nofit["flex"][:200] = 0
+    masked = nofit.copy()                                        # the same channels, left out on purpose
+    far = fitted(1210, 1, 4)
+    far["flex"][:100] = 1300
+    empty = np.zeros(NCHAN, dtype=fsc.FIT_DTYPE)
+    after = [wide, off, nofit, masked, far, empty]
+    table, warnings = report.verify_rows(range(100, 106), [[], [], [], list(range(200)), [], []], [1210] * 6,
+                                         np.array([before] * 6), np.array(after))
+    assert [r[2:4] for r in table] == [[0, 0], [0, 0], [200, 0], [0, 200], [0, 0], [NCHAN, 0]]
+    assert table[5][5:] == ["-", "-", f"{np.std(before['flex']):.1f}", "-", "-"]
+    assert len(warnings) == 6
+    assert warnings[0].startswith("module 0: rms ") and "after trimming is not much below" in warnings[0]
+    assert warnings[1].startswith("module 1: the trimmed threshold 1230") and warnings[1].endswith("the target 1210")
+    assert warnings[2] == "module 2: 200 of 1280 channels could not be fitted"
+    assert warnings[3].startswith("module 4: rms ")              # the far channels widen it
+    assert warnings[4] == "module 4: 100 of 1280 channels are far from the trimmed threshold"
+    assert warnings[5] == "module 5: no channel could be fitted with the trimbits loaded"

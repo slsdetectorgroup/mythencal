@@ -21,11 +21,16 @@ MAX_NOFIT = 0.05             # fraction of the channels of a module without a fi
 MAX_OFF_VTRIM = 0.05         # the same for channels that never reach their target, or do below the chosen vtrim
 MAX_AT_END = 0.05            # the same for channels with trimbit 0, or 63
 MEDIAN_TRIMBIT = (16, 47)    # a median trimbit outside is warned about: the vtrim does not suit the module
+MAX_RMS_LEFT = 0.5           # rms of the threshold after trimming over that before that is warned about
+MAX_OFFSET = 0.5             # the same for the distance of the trimmed threshold from the target
+OUTLIER = 5                  # a channel this many sigma (plot.spread) from the median of its module is an outlier
+MAX_OUTLIERS = 0.05          # fraction of the channels of a module that is warned about
 
 TITLES = {"threshold": "threshold scan with trimbits 0",
           "vtrim": "vtrim scan with trimbits 63 at the target threshold",
           "trimbits": "trimbit scan at the target threshold and vtrim",
-          "trimfile": "write the trimbit files and load them"}
+          "trimfile": "write the trimbit files and load them",
+          "verify": "threshold scan with the trimbits loaded"}
 
 verbose = False
 
@@ -198,3 +203,57 @@ def trimfile_report(run, written, loaded):
     return "\n".join([f"  folder  {files[0].parent}",
                       "  loaded into the detector" if loaded else "  not loaded: no detector",
                       "", table(TRIMFILE_COLUMNS, rows, left=("written", "file")), ""])
+
+
+VERIFY_COLUMNS = ("module", "serial", "no fit", "masked", "target", "median", "offset", "rms before", "rms after",
+                  "outliers")
+
+
+def verify_rows(serials, chanmask, vth, before, after):
+    """Step 5, one row per module and the warnings: channels without a fit
+    and masked, the target threshold, the median of the fitted threshold
+    with the trimbits loaded and its distance from the target, the rms of
+    the threshold before (step 1) and after trimming, and the channels far
+    from the median of their module. ``before`` and ``after`` are the fit
+    records of steps 1 and 5; ``before`` may be None."""
+    rows, warnings = [], []
+    for imod in range(len(vth)):
+        masked = np.zeros(len(after[imod]), dtype=bool)
+        masked[list(chanmask[imod])] = True
+        flex = after[imod]["flex"]
+        good = (flex > 0) & ~masked
+        nofit, nchan = int((~good & ~masked).sum()), int((~masked).sum())
+        start = [imod, f"{int(serials[imod]):04d}", nofit, int(masked.sum()), int(vth[imod])]
+        old = None if before is None else before[imod]["flex"][(before[imod]["flex"] > 0) & ~masked]
+        rms_before = float(np.std(old)) if old is not None and len(old) else None
+        text_before = "-" if rms_before is None else f"{rms_before:.1f}"
+        if not good.any():
+            rows.append(start + ["-", "-", text_before, "-", "-"])
+            warnings.append(f"module {imod}: no channel could be fitted with the trimbits loaded")
+            continue
+        median, rms = float(np.median(flex[good])), float(np.std(flex[good]))
+        offset = median - vth[imod]
+        outliers = int((np.abs(flex[good] - median) > OUTLIER * plot.spread(flex[good])).sum())
+        rows.append(start + [f"{median:.1f}", f"{offset:+.1f}", text_before, f"{rms:.1f}", outliers])
+        if nofit > MAX_NOFIT * nchan:
+            warnings.append(f"module {imod}: {nofit} of {nchan} channels could not be fitted")
+        if rms_before is not None and rms > MAX_RMS_LEFT * rms_before:
+            warnings.append(f"module {imod}: rms {rms:.1f} after trimming is not much below the"
+                            f" {rms_before:.1f} before")
+        if rms_before is not None and abs(offset) > MAX_OFFSET * rms_before:
+            warnings.append(f"module {imod}: the trimmed threshold {median:.1f} is {abs(offset):.1f} from the"
+                            f" target {int(vth[imod])}")
+        if outliers > MAX_OUTLIERS * nchan:
+            warnings.append(f"module {imod}: {outliers} of {nchan} channels are far from the trimmed threshold")
+    return rows, warnings
+
+
+def verify_report(run, fit):
+    """The table of step 5 and its warnings, as text; a blank line ends the
+    block."""
+    before = run.read("threshold", "fit") if run.has("threshold", "fit") else None
+    rows, warnings = verify_rows(run.serials, run.chanmask, run.read("threshold", "vth"), before, fit)
+    lines = ["", table(VERIFY_COLUMNS, rows)]
+    if warnings:
+        lines += [""] + [f"  WARNING {w}" for w in warnings]
+    return "\n".join(lines + [""])
