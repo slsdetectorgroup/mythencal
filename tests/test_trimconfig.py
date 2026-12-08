@@ -124,6 +124,24 @@ def test_mistakes_are_reported(tmp_path, change, message):
         trimconfig.load_config(f)
 
 
+def test_every_key_is_in_the_documentation():
+    """docs/configuration.md has a section for every key and names its default in the overview."""
+    from pathlib import Path
+    text = (Path(__file__).parent.parent / "docs" / "configuration.md").read_text()
+    keys = [*trimconfig.REQUIRED, *trimconfig.DEFAULTS, *trimconfig.GAIN_KEYS]
+    sections = re.findall(r"^#+ `\[*(\w+)\]*`$", text, flags=re.M)
+    assert sorted(sections) == sorted(keys)
+    for key in trimconfig.REQUIRED:
+        if key != "gains":
+            assert re.search(rf"^\| \[`{key}`\].*\| required \|", text, flags=re.M), key
+    for key in ("highvoltage", "vicin", "nsigma", "nsigma_vtrim", "vtrim_scan", "trimbit_scan"):
+        default = trimconfig.DEFAULTS[key]
+        shown = str(list(default)) if isinstance(default, tuple) else str(default)
+        assert re.search(rf"^\| \[`{key}`\].*\| `{re.escape(shown)}` \|", text, flags=re.M), key
+    for name in (*trimconfig.GAINS, *trimconfig.SETTINGS, *STEPS):
+        assert f'`"{name}"`' in text, name
+
+
 # ------------------------------------------------------------ mythencal trim
 def test_all_steps_then_some_again(tmp_path, det):
     runs = quiet(cli.trim, str(write(tmp_path)))

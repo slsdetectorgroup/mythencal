@@ -48,8 +48,7 @@ This is the file that `mythencal trim --example` prints:
 --8<-- "src/mythencal/trimming/example.toml"
 ```
 
-All keys and their checks are described in
-[`trimming.config`](reference/trimming/config.md).
+Every key is described in the [configuration file](configuration.md) reference.
 
 ## Where the measuring time goes
 

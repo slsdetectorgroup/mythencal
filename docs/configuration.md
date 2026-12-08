@@ -1,0 +1,281 @@
+# Configuration file
+
+A trimming is described by one [TOML](https://toml.io) file, which is what
+`mythencal trim` and `mythencal plot` take:
+
+```bash
+mythencal trim --example > trim.toml    # a file to start from
+mythencal trim trim.toml
+```
+
+The file is checked before the detector is touched: an unknown key, a
+missing one or a value that cannot be right stops the program with a message
+that names it.
+
+## Overview
+
+Top-level keys:
+
+| Key | Type | Default | What it sets |
+|---|---|---|---|
+| [`energy`](#energy) | number | required | X-ray energy in eV, for the file names |
+| [`exptime`](#exptime) | number | required | Exposure time in s of the threshold scan, and of the scans without their own |
+| [`exptime_vtrim`](#exptime_vtrim) | number | `exptime` | Exposure time of the vtrim scan |
+| [`exptime_trimbits`](#exptime_trimbits) | number | `exptime` | Exposure time of the trimbit scan |
+| [`exptime_verify`](#exptime_verify) | number | `exptime` | Exposure time of the verify scan |
+| [`findex`](#findex) | integer | required | Index of the run, the last part of the file names |
+| [`fpath`](#fpath) | string | required | Folder the run files and trimbit files go to |
+| [`highvoltage`](#highvoltage) | integer | `200` | Bias voltage in V |
+| [`vicin`](#vicin) | integer | `1500` | The `vicin` DAC |
+| [`vtrim_scan`](#vtrim_scan) | 3 integers | `[0, 2800, 20]` | Start, stop and step of the vtrim scan |
+| [`trimbit_scan`](#trimbit_scan) | 3 integers | `[0, 63, 1]` | Start, stop and step of the trimbit scan |
+| [`verify_step`](#verify_step) | integer | step of `threshold_scan` | Step of the verify scan in DAC |
+| [`nsigma`](#nsigma) | number | `3` | Target threshold: median + `nsigma` rms |
+| [`nsigma_vtrim`](#nsigma_vtrim) | number | `3` | Vtrim: median - `nsigma_vtrim` rms |
+| [`fit_trimbits`](#fit_trimbits) | true/false | `true` | Trimbit from a fit of the trimbit scan |
+| [`nph`](#nph) | number, list or `"auto"` | automatic | Expected plateau counts for the noise cut of the S-curve fit |
+| [`steps`](#steps) | list of strings | required | The steps to run |
+| [`analyze_only`](#analyze_only) | true/false | `false` | No detector: compute the results again from the recorded scans |
+| [`force`](#force) | true/false | `false` | With `analyze_only`: use scans taken with other settings, replace trimbit files |
+| [`write_raw`](#write_raw) | true/false | `false` | Let the receiver write raw files as well |
+| [`plot`](#plot) | true/false | `true` | Show the figures of the steps |
+| [`verbose`](#verbose) | true/false | `false` | Print the details of the fits and the timing of the scans |
+
+Tables:
+
+| Table | Keys | What it sets |
+|---|---|---|
+| [`[chanmask]`](#chanmask) | one per module number | Channels left out of the analysis |
+| [`[[gains]]`](#gains) | [`gain`](#gain), [`settings`](#settings), [`threshold_scan`](#threshold_scan) | One block per gain mode to trim; at least one is required |
+
+!!! note "Order in the file"
+
+    TOML reads every key that follows a `[table]` header as part of that
+    table. Put the top-level keys first and `[chanmask]` and `[[gains]]` at
+    the end of the file.
+
+## Run and detector
+
+### `energy`
+
+X-ray energy in eV. It is not used in the analysis, only in the names of the
+run file and the trimbit files; `mythencal copytrim` takes the settings
+folder `<settings>/<energy>eV/` from it.
+
+### `exptime`
+
+Exposure time in seconds of every step of the threshold scan, and of the
+other scans unless they have their own. It is the exposure time in the file
+names. Must be above 0.
+
+The threshold scan sets the target of every channel, so it is the scan that
+needs the counts; see
+[where the measuring time goes](trimming.md#where-the-measuring-time-goes).
+
+### `exptime_vtrim`
+
+### `exptime_trimbits`
+
+### `exptime_verify`
+
+Exposure time in seconds of the vtrim, trimbit and verify scan; left out,
+that scan has `exptime`. The target counts of the threshold scan are scaled
+to the exposure of the scan they are compared with, so the times are free to
+choose.
+
+```toml
+exptime = 0.3
+exptime_vtrim = 0.02
+exptime_trimbits = 0.05
+exptime_verify = 0.1
+```
+
+### `findex`
+
+Index of the run, a whole number: the last part of the file names. A new run
+with the index of an existing one replaces its run file.
+
+### `fpath`
+
+Folder for the results. Each gain mode gets a folder of its own below it,
+see [files](#files).
+
+### `highvoltage`
+
+Bias voltage in V. Default `200`.
+
+### `vicin`
+
+Value of the `vicin` DAC. Default `1500`.
+
+## Scans
+
+A scan is given as `[start, stop, step]` in whole numbers, the stop
+included. The sign of the step has to match the direction from start to
+stop. The range of the threshold scan belongs to the gain mode, see
+[`threshold_scan`](#threshold_scan).
+
+### `vtrim_scan`
+
+The vtrim scan of step 2, taken with trimbits 63 at the target threshold.
+Default `[0, 2800, 20]`. It has to stay within 0 to 2800 and end on its
+stop.
+
+### `trimbit_scan`
+
+The trimbit scan of step 3. Default `[0, 63, 1]`. It has to stay within 0 to
+63 and end on its stop, so every second trimbit is `[0, 62, 2]` or
+`[1, 63, 2]`.
+
+The fit of the scan takes 7 scan points on either side of the target,
+whatever the step; with a coarser step it covers more trimbits.
+
+### `verify_step`
+
+Step of the verify scan in DAC, a whole number above 0. Left out, it is the
+step of the threshold scan. The verify scan has the range of the threshold
+scan, moved up by 100 DAC.
+
+## Analysis
+
+These keys do not change what is recorded. They can be changed on an
+existing run: the steps that are analysed again use the new values, and a
+note says what changed.
+
+### `nsigma`
+
+The target threshold of a module is the median of the fitted thresholds of
+its channels plus `nsigma` times their rms. Default `3`.
+
+### `nsigma_vtrim`
+
+The vtrim of a module is the median of the vtrim at which its channels reach
+their target with trimbits 63, minus `nsigma_vtrim` times their rms.
+Channels that never reach their target are left out. Default `3`.
+
+### `fit_trimbits`
+
+With `true` (the default) the trimbit of a channel comes from a fit of its
+trimbit scan around the target counts, using the S-curve of the channel from
+the threshold scan. With `false` it is the first trimbit with counts above
+target - sqrt(target).
+
+### `nph`
+
+Expected counts on the plateau of the S-curves, for the noise cut of the
+fit. Left out, the cut is taken from the data, which is the recommended way.
+To force a cut give one number for all modules, or a list with one entry per
+module; an entry `"auto"` leaves that module automatic.
+
+```toml
+nph = 3000                          # all modules
+# nph = [3000, 1200, "auto", 1200]  # or one entry per module
+```
+
+## Steps and output
+
+### `steps`
+
+The steps to run, any of `"threshold"`, `"vtrim"`, `"trimbits"`,
+`"trimfile"` and `"verify"`. They are run in the order of the trimming,
+whatever their order in the list.
+
+With `"threshold"` a new run is started. Without it the steps are run on the
+existing run file, so a step is repeated by leaving out the ones before it:
+
+```toml
+steps = ["trimbits", "trimfile", "verify"]
+```
+
+### `analyze_only`
+
+With `true` no detector is used: the results of the steps are computed again
+from the scans in the run file. Default `false`.
+
+### `force`
+
+Only with `analyze_only`. Analyse a scan although it was taken with settings
+that no longer match the results of the earlier steps, and replace trimbit
+files that exist with other contents. Default `false`.
+
+### `write_raw`
+
+Let the receiver write its raw files as well. The scans are stored in the
+run file either way. Default `false`.
+
+### `plot`
+
+Show the figures of the steps. Default `true`.
+
+### `verbose`
+
+Print the details that only matter when something went wrong: the noise cut
+of the fits and the timing of the scans. Default `false`.
+
+## `[chanmask]`
+
+Channels left out of the analysis. One key per module, the module number,
+with a list of channels: single channels, or `[first, last)` ranges with the
+last channel not included. Modules that are not listed have none.
+
+```toml
+[chanmask]
+0 = [[512, 578], 700, [1152, 1280]]
+2 = [[256, 384]]
+```
+
+## `[[gains]]`
+
+One block per gain mode to trim. Each block has all three keys, and a
+combination of gain and settings can only be given once.
+
+```toml
+[[gains]]
+gain = "defaultGain"
+settings = "standard"
+threshold_scan = [1400, 900, -5]
+
+[[gains]]
+gain = "highestGain"
+settings = "highgain"
+threshold_scan = [2400, 900, -5]
+```
+
+### `gain`
+
+The gain mode: `"defaultGain"`, `"highestGain"`, `"lowGain"`,
+`"superHighGain"` or `"lowestGain"`.
+
+### `settings`
+
+The detector settings: `"standard"`, `"fast"` or `"highgain"`.
+
+### `threshold_scan`
+
+`[start, stop, step]` of the threshold scan of step 1 in DAC, and, moved up
+by 100 DAC, of the verify scan. The scan should reach from the baseline
+above the S-curve edge down to where the counts run into the noise, so that
+the automatic noise cut can find both.
+
+## Files
+
+Each gain mode has a run file of its own. Its name is made of the
+configuration:
+
+```text
+<fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5
+```
+
+The trimbit files are written next to it, one per module, with the ending
+`.sn<serial>` in place of `.h5`.
+
+## Changing a run
+
+What the scans were recorded with cannot change under a run file:
+
+- `exptime`, `highvoltage`, `vicin`, `settings` and `threshold_scan` need a
+  new run, with `"threshold"` among the steps.
+- `exptime_vtrim`, `exptime_trimbits`, `exptime_verify`, `vtrim_scan`,
+  `trimbit_scan` and `verify_step` can change when the step they belong to
+  is run again.
+- The [analysis](#analysis) keys and `[chanmask]` can always change.

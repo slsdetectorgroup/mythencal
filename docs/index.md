@@ -36,5 +36,6 @@ mythencal copytrim FROM TO       copy the trimbit files to a settings folder
 
 - [Trimming a detector](trimming.md): the steps of a trimming, the
   configuration file and what comes out.
+- [Configuration file](configuration.md): every key of the TOML file.
 - [API reference](reference/index.md): the modules, generated from their
   docstrings.
