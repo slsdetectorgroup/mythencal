@@ -294,6 +294,50 @@ def test_step_3_prints_a_table_per_module(tmp_path, det, capsys):
         assert old not in out, old
 
 
+def test_fit_trimbits_switches_the_fit_of_the_trimbit_scan(tmp_path, det, capsys):
+    import matplotlib.pyplot as plt
+    from mythencal.trimming import analysis
+    run = quiet(cli.trim, str(write(tmp_path, steps=["threshold", "vtrim", "trimbits"])))[0]
+    assert trimconfig.load_config(write(tmp_path))["fit_trimbits"] is True and run.config["fit_trimbits"] is True
+    values, data, valid = run.read_scan("trimbits")
+    counts, fit = run.read("threshold", "counts"), run.read("threshold", "fit")
+    fitted = np.array([analysis.find_trimbits(data[i], counts[i], 0, 63, fit=fit[i]) for i in range(NMOD)])
+    first = np.array([analysis.find_trimbits(data[i], counts[i], 0, 63) for i in range(NMOD)])
+    assert (fitted != first).any()
+    np.testing.assert_array_equal(run.read("trimbits", "trimbits"), fitted)
+    # the fit of every channel is in the run file and in the viewer of the scan
+    rec = run.read("trimbits", "fit")
+    assert rec.dtype == analysis.TRIMBIT_FIT_DTYPE and rec.shape == fitted.shape
+    done = rec["method"] == analysis.FIT_SCURVE
+    assert done.mean() > 0.9 and (np.abs(rec["crossing"] - fitted)[done] <= 0.5).all()
+    assert np.isnan(rec["crossing"][rec["method"] == 0]).all()
+    viewer = analysis.plot_step(run, "trimbits")[0]
+    ch = int(np.flatnonzero(done[1])[0]) + 1280                # a channel of module 1
+    viewer.select(channel=ch)
+    readout = viewer.readout
+    assert readout["crossing"] == f"{rec[1, ch - 1280]['crossing']:.5g}" and readout["method"] == "1"
+    assert "_channel" not in readout and "Chosen at counts" not in readout
+    assert viewer.buttons["flex"].text.get_text() == "Fitted crossing"
+    curve, trimbits = viewer._line_fit.get_data()              # the fit, over the trimbits it used
+    assert trimbits[0] == rec[1, ch - 1280]["lo"] and abs(trimbits[-1] - rec[1, ch - 1280]["hi"]) < 0.3
+    target = counts[1, ch - 1280]
+    assert abs(np.interp(rec[1, ch - 1280]["crossing"], trimbits, curve) - target) < 0.01 * target
+    plt.close("all")
+    # switched off in the file: the rule without a fit, with a note that the setting changed
+    capsys.readouterr()
+    cli.trim(str(write(tmp_path, steps=["trimbits"], extra="fit_trimbits = false\nanalyze_only = true")))
+    assert ("  NOTE fit_trimbits changed from True to False: it takes effect in the steps that are analysed again"
+            in capsys.readouterr().out.splitlines())
+    assert run.config["fit_trimbits"] is False
+    np.testing.assert_array_equal(run.read("trimbits", "trimbits"), first)
+    assert (run.read("trimbits", "fit")["method"] == 0).all()
+    viewer = analysis.plot_step(run, "trimbits")[0]
+    assert viewer._fit is None and "Chosen at counts" in viewer.readout and "flex" not in viewer.buttons
+    plt.close("all")
+    with pytest.raises(SystemExit, match="fit_trimbits must be true or false"):
+        cli.trim(str(write(tmp_path, steps=["trimbits"], extra="fit_trimbits = 1")))
+
+
 def test_step_4_prints_the_files(tmp_path, det, capsys):
     run = quiet(cli.trim, str(write(tmp_path, steps=["threshold", "vtrim", "trimbits"])))[0]
     capsys.readouterr()

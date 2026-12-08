@@ -92,7 +92,37 @@ def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channe
         return vtrim0, flex
     return vtrim0
 
-def find_trimbits(data, counts, smin=0, smax=63):
+TRIMBIT_FIT_WINDOW = 7       # the S-curve fit of the trimbit scan takes this many scan points on either side
+TRIMBIT_LINE_WINDOW = 4      # the same for the straight line of a channel without S-curve
+TRIMBIT_FIT_EDGE = (0.03, 0.97)   # points of the scan this far up the edge are used by the S-curve fit
+TRIMBIT_FIT_GRID = np.linspace(-4, 4, 161)   # the S-curve is inverted on this grid, in units of its noise
+
+# one record per channel of the fit of its trimbit scan: the trimbit at which
+# the fit is at the target (NaN without a fit), the fitted line offset +
+# slope * trimbit, the trimbits lo..hi of the points it was fitted to and the
+# method: 1 for the line through the equivalent threshold (DAC from the
+# inflection point of the S-curve of step 1), 2 for the line through the
+# counts of a channel without S-curve, 0 without a fit
+TRIMBIT_FIT_DTYPE = np.dtype([("crossing", "f8"), ("slope", "f8"), ("offset", "f8"), ("method", "i4"),
+                              ("lo", "f8"), ("hi", "f8")])
+FIT_SCURVE, FIT_LINE = 1, 2
+
+
+def find_trimbits(data, counts, smin=0, smax=63, fit=None, return_fit=False):
+    """Trimbit per channel that brings its counts to the target ``counts``.
+
+    Without ``fit`` it is the first trimbit (walking from 0, or from 63 for
+    the other sign) at which the counts exceed target - sqrt(target), and at
+    which the next scan point does too.
+
+    With ``fit``, the S-curve records of the channels from the threshold scan
+    of step 1, the scan is fitted around that crossing, see
+    ``_fit_trimbits``: the choice is then made from 15 scan points in place
+    of one, which matters with few counts, and it is the trimbit nearest to
+    the target, not the first one above a cut below it.
+
+    With ``return_fit`` the TRIMBIT_FIT_DTYPE records of the channels are
+    returned too; without ``fit`` no channel has one."""
     if data.shape[0] <= 1:
         raise ValueError("trimbit scan needs more than one step")
     sstep=(smax-smin)/(data.shape[0]-1)
@@ -102,6 +132,9 @@ def find_trimbits(data, counts, smin=0, smax=63):
     inds=np.arange(0, trims.shape[0])
     if not fsc.sign:
         inds=np.flip(inds,0)
+    if fit is not None:
+        tb, rec = _fit_trimbits(np.asarray(data, dtype=float)[inds], np.asarray(counts, dtype=float), trims[inds], fit)
+        return (tb, rec) if return_fit else tb
 
     # First trimbit (in walk order) where the counts exceed target - sqrt(target)
     # and the point at the next array index does too (the last index needs no
@@ -111,8 +144,109 @@ def find_trimbits(data, counts, smin=0, smax=63):
     above_next = np.vstack([above[1:], np.ones((1, above.shape[1]), dtype=bool)])
     ok = (above & above_next)[inds]
     first = np.where(ok.any(axis=0), ok.argmax(axis=0), len(inds) - 1)
-    tb = trims[inds][first].astype(np.int32)
-    return np.clip(tb, 0, 63)
+    tb = np.clip(trims[inds][first].astype(np.int32), 0, 63)
+    return (tb, no_trimbit_fit(data.shape[1])) if return_fit else tb
+
+
+def no_trimbit_fit(nchan):
+    """TRIMBIT_FIT_DTYPE records of channels without a fit."""
+    rec = np.zeros(nchan, dtype=TRIMBIT_FIT_DTYPE)
+    rec["crossing"] = np.nan
+    return rec
+
+
+def trimbit_fit_counts(trimbits, rec, scurve):
+    """Counts of the fit ``rec`` (one TRIMBIT_FIT_DTYPE record) at
+    ``trimbits``; ``scurve`` is the record of the channel from step 1."""
+    line = rec["offset"] + rec["slope"] * np.asarray(trimbits, dtype=float)
+    return fsc.evaluate(scurve["flex"] + line, scurve) if rec["method"] == FIT_SCURVE else line
+
+
+def _coarse_crossing(y, target):
+    """Scan point nearest to where the counts ``y`` (nsteps, nchan), which
+    rise along the scan, cross ``target``: on a running mean over five points
+    made monotone. The last point if they never do."""
+    n = y.shape[0]
+    pad = np.pad(y, ((2, 2), (0, 0)), mode="edge")
+    smooth = np.maximum.accumulate(sum(pad[k:k + n] for k in range(5)) / 5, axis=0)
+    above = smooth >= target[None, :]
+    i = np.clip(np.where(above.any(axis=0), above.argmax(axis=0), n - 1), 1, n - 1)
+    j = np.arange(y.shape[1])
+    lo, hi = smooth[i - 1, j], smooth[i, j]
+    frac = np.clip((target - lo) / np.maximum(hi - lo, 1e-9), 0, 1)
+    return np.clip(np.round(i - 1 + frac).astype(int), 0, n - 1)
+
+
+def _line_crossing(x, v, weight, level):
+    """Weighted straight line through (x, v): where it is at ``level``, its
+    slope and its value at x = 0; None without a slope."""
+    sw = weight.sum()
+    if len(x) < 3 or sw <= 0:
+        return None
+    xm, vm = (weight * x).sum() / sw, (weight * v).sum() / sw
+    sxx = (weight * (x - xm) ** 2).sum()
+    if sxx <= 0:
+        return None
+    slope = (weight * (x - xm) * (v - vm)).sum() / sxx
+    return (xm + (level - vm) / slope, slope, vm - slope * xm) if slope != 0 else None
+
+
+def _fit_trimbits(y, target, trims, fit):
+    """The trimbit of every channel from a fit around the crossing of its
+    target. ``y`` (nsteps, nchan) and ``trims`` are in the order the scan is
+    walked, with the counts rising.
+
+    The S-curve of the channel from step 1 turns the counts of a scan point
+    into the threshold at which the channel would count them. That equivalent
+    threshold is close to a straight line in the trimbit, where the counts
+    themselves bend, so a line can be fitted over ``TRIMBIT_FIT_WINDOW``
+    points on either side of the crossing. Only points on the edge of the
+    S-curve are used (``TRIMBIT_FIT_EDGE``), weighted with their Poisson
+    error. The trimbit is where the line is at the threshold of the target
+    counts, rounded.
+
+    A channel without S-curve (masked, or its fit failed) gets a straight
+    line through the counts over ``TRIMBIT_LINE_WINDOW`` points on either
+    side. A channel whose fit has no slope, or too few points on the edge,
+    is put at the crossing of the running mean; one that never reaches its
+    target at the end of the scan.
+
+    Returns the trimbits and the TRIMBIT_FIT_DTYPE records of the fits."""
+    n, nch = y.shape
+    steps = np.arange(n, dtype=float)
+    trims = trims.astype(float)
+    per_step = (trims[-1] - trims[0]) / (n - 1)               # trimbits per scan point, negative for the other sign
+    coarse = _coarse_crossing(y, target)
+    found = coarse.astype(float)
+    records = no_trimbit_fit(nch)
+    for ich in range(nch):
+        rec = fit[ich]
+        scurve = rec["flex"] > 0 and rec["noise"] > 0 and rec["ampl"] > 0
+        w = TRIMBIT_FIT_WINDOW if scurve else TRIMBIT_LINE_WINDOW
+        lo, hi = max(coarse[ich] - w, 0), min(coarse[ich] + w, n - 1)
+        x, v = steps[lo:hi + 1], y[lo:hi + 1, ich]
+        if scurve:
+            grid = rec["noise"] * TRIMBIT_FIT_GRID                      # threshold - inflection point
+            model = fsc.evaluate(rec["flex"] + grid, rec)
+            order = np.argsort(model)
+            base = rec["p0"] + rec["p1"] * rec["flex"]
+            use = ((v > base + TRIMBIT_FIT_EDGE[0] * rec["ampl"]) & (v < base + TRIMBIT_FIT_EDGE[1] * rec["ampl"]))
+            # threshold with these counts, and how fast the counts change there
+            thr = np.interp(v[use], model[order], grid[order])
+            slope = np.abs(np.interp(thr, grid, np.gradient(model, grid)))
+            x = x[use]
+            line = _line_crossing(x, thr, slope ** 2 / np.maximum(v[use], 1.0),
+                                  np.interp(target[ich], model[order], grid[order]))
+        else:
+            line = _line_crossing(x, v, 1 / np.maximum(v, 1.0), target[ich])
+        if line is not None:
+            found[ich] = min(max(line[0], lo), hi)
+            # the line in trimbits: scan point k is trimbit trims[0] + k * per_step
+            ends = sorted((trims[int(x[0])], trims[int(x[-1])]))
+            records[ich] = (np.interp(found[ich], steps, trims), line[1] / per_step,
+                            line[2] - line[1] * trims[0] / per_step, FIT_SCURVE if scurve else FIT_LINE, *ends)
+    tb = np.interp(found, steps, trims)                      # scan point, with its fraction, to trimbit
+    return np.clip(np.round(tb), 0, 63).astype(np.int32), records
 
 
 # ------------------------------------------------------------------ steps
@@ -197,7 +331,7 @@ def analyze_vtrim(run, force=False):
 
 def analyze_trimbits(run, force=False):
     """Trimbit per channel from the trimbit scan."""
-    run.require("threshold", "vth", "counts")
+    run.require("threshold", "vth", "counts", "fit")
     run.require("vtrim", "vtrim")
     values, data, valid = run.read_scan("trimbits")
     report.out(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired")))
@@ -205,12 +339,16 @@ def analyze_trimbits(run, force=False):
     _check_used(run, "trimbits", "vtrim", "vtrim", force)
     _warn_lost("trimbits", valid)
     counts = run.read("threshold", "counts")
+    # the scan is fitted with the S-curves of step 1 unless the configuration switches that off
+    fit = run.read("threshold", "fit") if run.config["fit_trimbits"] else None
     fsc.sign = bool(run.config["sign"])
     nmod = data.shape[0]
     trimbits = np.zeros((nmod, data.shape[2]), dtype=np.int32)
+    records = np.zeros((nmod, data.shape[2]), dtype=TRIMBIT_FIT_DTYPE)
     for imod in range(nmod):
-        trimbits[imod] = find_trimbits(data[imod], counts[imod], values[0], values[-1])
-    run.write_results("trimbits", trimbits=trimbits)
+        trimbits[imod], records[imod] = find_trimbits(data[imod], counts[imod], values[0], values[-1],
+                                                      fit=None if fit is None else fit[imod], return_fit=True)
+    run.write_results("trimbits", trimbits=trimbits, fit=records)
     report.out(report.trimbits_report(run, trimbits))
     return trimbits
 
@@ -299,6 +437,26 @@ def analyze_verify(run, force=False):
     return fit
 
 
+def _show_trimbit_fit(viewer, run):
+    """The fit of the trimbit scan in its viewer: the fitted curve of the
+    selected channel over the trimbits it was fitted to, the numbers of the
+    fit in the side bar and, on request, the fitted crossing of the target
+    of every channel on the image."""
+    records = np.concatenate(run.read("trimbits", "fit"))
+    scurves = np.concatenate(run.read("threshold", "fit"))
+    masked = np.zeros((run.nmod, len(records) // run.nmod), dtype=bool)
+    for imod, channels in enumerate(run.chanmask):
+        masked[imod, channels] = True
+    # the curve needs the S-curve of the channel too: its number goes along, unseen in the side bar
+    params = np.zeros(len(records), dtype=TRIMBIT_FIT_DTYPE.descr + [("_channel", "i8")])
+    for name in TRIMBIT_FIT_DTYPE.names:
+        params[name] = records[name]
+    params["_channel"] = np.arange(len(records))
+    viewer.set_fit(params, lambda trimbits, p: trimbit_fit_counts(trimbits, p, scurves[p["_channel"]]),
+                   masked=masked.ravel(), position="crossing", fitted=records["method"] > 0,
+                   label="Fitted crossing")
+
+
 ANALYSIS = {"threshold": analyze_threshold, "vtrim": analyze_vtrim, "trimbits": analyze_trimbits,
             "trimfile": analyze_trimfile, "verify": analyze_verify}
 
@@ -353,7 +511,7 @@ def continue_run(cfg, gain, notes=None):
                         + ". Start a new run with 'threshold' among the steps to change this")
     nmod=run.nmod
     new=dict(nsigma=float(cfg["nsigma"]), nsigma_vtrim=float(cfg["nsigma_vtrim"]),
-             nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"])
+             fit_trimbits=cfg["fit_trimbits"], nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"])
     chanmask=trimconfig.chanmask_lists(cfg, nmod)
     changed={key: (old[key], value) for key, value in new.items() if old[key]!=value}
     if run.chanmask!=chanmask:
@@ -433,16 +591,18 @@ def plot_step(run, step):
         viewer = psc.plot_thrscan(np.concatenate(data, axis=1), values[0], values[-1], sstep, ylabel=ylabel,
                                   title=_title(run, step, what, None))
         _title(run, step, what, viewer.fig, suptitle=False)
-        if run.has(step, "fit"):
+        if step in ("threshold", "verify") and run.has(step, "fit"):          # the S-curves of a threshold scan
             masked = np.zeros(data.shape[::2], dtype=bool)            # (nmod, nchan)
             for imod, channels in enumerate(run.chanmask):
                 masked[imod, channels] = True
             viewer.set_fit(np.concatenate(run.read(step, "fit")), fsc.evaluate, masked=masked.ravel())
         if step == "trimbits" and run.has(step, "trimbits") and run.has("threshold", "counts"):
-            # the trimbit is the first with counts above target - sqrt(target), see find_trimbits
+            # without the fit the trimbit is the first with counts above target - sqrt(target), see find_trimbits
             counts = np.concatenate(run.read("threshold", "counts")).astype(float)
             viewer.set_chosen(np.concatenate(run.read(step, "trimbits")), target=counts,
-                              cut=counts - np.sqrt(counts))
+                              cut=None if run.config["fit_trimbits"] else counts - np.sqrt(counts))
+            if run.config["fit_trimbits"] and run.has(step, "fit") and run.has("threshold", "fit"):
+                _show_trimbit_fit(viewer, run)
         if step == "vtrim" and run.has(step, "per_channel") and run.has(step, "vtrim"):
             per_channel = run.read(step, "per_channel")
             # a channel that never reaches its target is put at the end the scan is walked to, see find_target_vtrim

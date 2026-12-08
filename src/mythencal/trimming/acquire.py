@@ -299,7 +299,7 @@ def trim_config(det, rx, cfg, gain):
         det.set_counters([0, 1, 2])
         run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
-                      nsigma_vtrim=cfg["nsigma_vtrim"])
+                      nsigma_vtrim=cfg["nsigma_vtrim"], fit_trimbits=cfg["fit_trimbits"])
         how, notes = "new", []
     else:
         how, notes = "continued", []

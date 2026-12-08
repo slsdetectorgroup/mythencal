@@ -16,7 +16,7 @@ The trimming is done in five steps, each with a group of its own in the file:
         per_channel [nmod, 1280], vtrim [nmod]
     /trimbits    trimbit scan at the target threshold and vtrim
         values, data, valid, vth_used, vtrim_used
-        trimbits [nmod, 1280]
+        trimbits [nmod, 1280], fit [nmod, 1280] (analysis.TRIMBIT_FIT_DTYPE)
     /trimfile    what was written to the trimbit files
         dacs [ndac, nmod], trimbits [nmod, 1280], files [nmod]; attribute gaincaps
     /verify      threshold scan with the trimbit files loaded
@@ -62,7 +62,7 @@ DEFAULT_CONFIG = dict(
     gaincaps=0, settings="STANDARD", exptime=0.1, highvoltage=200, vicin=1500, dr=32,
     threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_scan=(0, 63, 1),
     verify_offset=100,
-    nsigma=3.0, nsigma_vtrim=3.0, nph=None, flex0=1500.0, sign=True,
+    nsigma=3.0, nsigma_vtrim=3.0, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
     write_raw=False,
 )
 
@@ -181,6 +181,8 @@ class TrimRun:
         cfg["nph"] = [None if np.isnan(v) else float(v) for v in nph]
         for key in ("threshold_scan", "vtrim_scan", "trimbit_scan"):
             cfg[key] = tuple(cfg[key])
+        cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
+        cfg["fit_trimbits"] = bool(cfg["fit_trimbits"])
         return cfg
 
     def set_config(self, **changes):

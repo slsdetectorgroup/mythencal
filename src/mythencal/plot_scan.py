@@ -29,7 +29,9 @@ selected channel over the threshold range the fit used, the side bar lists
 every parameter of its fit, and the channels without a fit have a red tick
 on the top edge of the image. The i key and a button of the side bar draw
 the inflection point (flex) of every fitted channel on the image as a white
-trace.
+trace. The fit of another kind of scan can name another field for that, as
+the fit of a trimbit scan does with the trimbit at which it crosses the
+target.
 
 After ``set_chosen`` (the trimbit of every channel in a trimbit scan) the t
 key and a button of the side bar draw the chosen scan value of every channel
@@ -794,34 +796,43 @@ class ThrScanViewer:
         self._refresh_selection()
         self.fig.canvas.draw()          # the trace is part of the cached background
 
-    def set_fit(self, params, model, masked=None):
+    def set_fit(self, params, model, masked=None, position="flex", fitted=None, label="Inflection point"):
         """Attach per-channel fit results.
 
         ``params`` is a structured array with one record per channel and at
         least the fields ``flex`` (0 means no fit), ``lo`` and ``hi`` (the
-        threshold range the fit used). ``model(thresholds, params[ch])``
-        returns the fitted counts.
+        range of the scan the fit used). ``model(values, params[ch])``
+        returns the fitted counts at the scan values.
 
         The channel panel draws the fitted curve of the selected channel and
         the side bar lists every field of its record (``lo`` and ``hi`` as
-        the range). A button of the side bar and the i key draw ``flex`` of
+        the range; a field whose name starts with an underscore is left
+        out). A button of the side bar and the i key draw ``flex`` of
         every fitted channel on the image; ``show_flex`` says whether they
         are shown. The channels without a fit get a red tick on the top
         edge of the image and are the stops of the n / N keys. ``masked``
         (one bool per channel) are channels left out on purpose: they are
-        not marked."""
+        not marked.
+
+        For a fit that finds something else than an inflection point,
+        ``position`` names the field drawn on the image in place of
+        ``flex``, ``label`` is what its button says and ``fitted`` (one bool
+        per channel) says which channels have a fit."""
         params = np.asarray(params)
         if params.shape != (self.ncol,):
             raise ValueError(f"fit parameters for {params.shape} channels, viewer has {self.ncol}")
         names = params.dtype.names or ()
-        for name in ("flex", "lo", "hi"):
+        for name in (position, "lo", "hi"):
             if name not in names:
                 raise ValueError(f"fit parameters need a field '{name}'")
         masked = np.zeros(self.ncol, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
         if masked.shape != (self.ncol,):
             raise ValueError(f"mask for {masked.shape} channels, viewer has {self.ncol}")
-        self._fit, self._fit_model, self._masked = params, model, masked
-        self._nofit = np.flatnonzero(~(params["flex"] > 0) & ~self._masked)
+        fitted = params[position] > 0 if fitted is None else np.asarray(fitted, dtype=bool)
+        if fitted.shape != (self.ncol,):
+            raise ValueError(f"fitted for {fitted.shape} channels, viewer has {self.ncol}")
+        self._fit, self._fit_model, self._masked, self._fitted = params, model, masked, fitted
+        self._nofit = np.flatnonzero(~fitted & ~self._masked)
         if self._ticks is not None:
             self._ticks.remove()
         self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
@@ -829,9 +840,9 @@ class ThrScanViewer:
         self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
         if self._flex_trace is not None:
             self._flex_trace.remove()
-        (self._flex_trace,) = self.ax.plot(self.chans, np.where(params["flex"] > 0, params["flex"], np.nan),
+        (self._flex_trace,) = self.ax.plot(self.chans, np.where(fitted, params[position], np.nan),
                                            visible=self.show_flex, **_TRACE)
-        self._add_button("flex", "Inflection point", lambda: self.set_show_flex(not self.show_flex), "I",
+        self._add_button("flex", label, lambda: self.set_show_flex(not self.show_flex), "I",
                          active=self.show_flex)
         self._build_fit_rows()
         self._blit.artists = self._live()
@@ -857,7 +868,8 @@ class ThrScanViewer:
         the fitted range share the last one."""
         for row in self._fit_rows:
             row.remove()
-        self._fit_rows = [_Row(self, name) for name in self._fit.dtype.names if name not in ("lo", "hi")]
+        self._fit_rows = [_Row(self, name) for name in self._fit.dtype.names
+                          if name not in ("lo", "hi") and not name.startswith("_")]
         self._fit_rows.append(_Row(self, "range"))
         self._heads["Fit"].set_visible(True)
 
@@ -960,7 +972,7 @@ class ThrScanViewer:
             row.value.set_text(text)
         self.steppers["module"].set(f"Module {module}", self.ncol > self.block)
         if self._fit is not None:
-            self._refresh_fit(self._fit[ch], self._masked[ch])
+            self._refresh_fit(self._fit[ch], self._masked[ch], self._fitted[ch])
         if self._chosen is not None:
             self._refresh_chosen(ch)
         if self._reached is not None:
@@ -1011,10 +1023,9 @@ class ThrScanViewer:
         for row, text in zip(self._chosen_rows, texts + [_number(value) if np.isfinite(value) else "–"]):
             row.value.set_text(text)
 
-    def _refresh_fit(self, p, masked):
+    def _refresh_fit(self, p, masked, fitted):
         """The fitted curve and the fit rows of the readout for the record
         ``p`` of the selected channel; without a fit the first row says so."""
-        fitted = p["flex"] > 0
         if fitted:
             grid = np.arange(p["lo"], p["hi"] + self.step / 8, self.step / 4)
             self._line_fit.set_data(self._fit_model(grid, p), grid)

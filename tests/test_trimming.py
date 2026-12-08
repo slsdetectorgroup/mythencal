@@ -154,3 +154,48 @@ def test_find_target_threshold_without_expected_plateau():
     assert fsc.last_auto_info is not None
     assert 1200 < thr0 < 1300
     assert (counts > 0).all()
+
+
+# ------------------------------------------------------------ trimbits from a fit of the scan
+def trimbit_scan(sign, nch=200, ampl=1500.0, seed=4):
+    """Trimbit scans of channels with known S-curves: the trimbit moves the
+    threshold by 2.5 DAC, so the channel is on target at ``true`` (which
+    need not be a whole trimbit). Returns data, target counts, the S-curve
+    records and ``true``."""
+    fsc.sign = sign
+    rng = np.random.default_rng(seed)
+    rec = np.zeros(nch, dtype=fsc.FIT_DTYPE)
+    rec["flex"], rec["noise"] = rng.uniform(1150, 1220, nch), rng.uniform(35, 45, nch)
+    rec["ampl"], rec["cs"] = ampl * rng.uniform(0.8, 1.2, nch), 0.003
+    rec["p0"] = 0.05 * ampl
+    rec["counts"] = 0.5 * rec["ampl"] + rec["p0"]
+    true = rng.uniform(8, 55, nch)
+    data = np.empty((64, nch))
+    for ich in range(nch):                               # the counts rise with the trimbit, or fall for the other sign
+        data[:, ich] = fsc.evaluate(rec["flex"][ich] - 2.5 * (np.arange(64) - true[ich]), rec[ich])
+    return rng.poisson(data).astype(np.int32), rec["counts"].copy(), rec, true
+
+
+@pytest.mark.parametrize("sign", [True, False])
+@pytest.mark.parametrize("ampl", [12000.0, 1500.0, 400.0])
+def test_fitted_trimbits_are_nearer_to_the_target(sign, ampl):
+    data, counts, rec, true = trimbit_scan(sign, ampl=ampl)
+    fitted = trimming.find_trimbits(data, counts, 0, 63, fit=rec)
+    first = trimming.find_trimbits(data, counts, 0, 63)
+    assert fitted.dtype == np.int32 and fitted.min() >= 0 and fitted.max() <= 63
+    off, off_first = fitted - true, first - true
+    assert abs(off.mean()) < 0.1 and off.std() < off_first.std()
+    assert off.std() < {12000.0: 0.33, 1500.0: 0.40, 400.0: 0.60}[ampl]      # 0.29 is the rounding alone
+    assert (np.abs(off) > 1.5).sum() == 0
+
+
+def test_fitted_trimbits_of_channels_without_a_fit_or_a_crossing():
+    data, counts, rec, true = trimbit_scan(True, ampl=3000.0)
+    rec[:20]["flex"] = 0                                 # no S-curve: a straight line through the counts
+    data[:, 20] = 0                                      # never reaches its target
+    data[:, 21] = 2 * counts[21]                         # above it from the start
+    data[:, 22] = counts[22]                             # flat on the target: no slope to fit
+    tb = trimming.find_trimbits(data, counts, 0, 63, fit=rec)
+    assert (np.abs(tb[:20] - true[:20]) <= 1.5).all() and abs((tb[:20] - true[:20]).mean()) < 0.5
+    assert tb[20] == 63 and tb[21] == 0 and 0 <= tb[22] <= 63
+    np.testing.assert_array_equal(tb[23:], trimming.find_trimbits(data[:, 23:], counts[23:], 0, 63, fit=rec[23:]))

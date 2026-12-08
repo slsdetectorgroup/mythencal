@@ -12,6 +12,11 @@ vicin = 1500
 
 nsigma = 3               # target threshold: median + nsigma rms
 
+# The trimbit of a channel comes from a fit of its trimbit scan around the
+# target counts, with the S-curve of the channel from the threshold scan.
+# Switched off, it is the first trimbit with counts above target - sqrt(target).
+# fit_trimbits = false
+
 # Expected plateau counts for the noise cut of the S-curve fit. Left out, the
 # cut is taken from the data. To force a cut
 # give one number, or one entry per module ("auto" entries stay automatic).
