@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 detector = ["slsdet>=9.2,<11"]
 test = ["pytest"]
+docs = ["zensical", "mkdocstrings-python"]
 
 [project.scripts]
 mythencal = "mythencal.cli:main"

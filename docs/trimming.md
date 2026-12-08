@@ -1,0 +1,70 @@
+# Trimming a detector
+
+Every channel of a Mythen3 module has a slightly different threshold for the
+same DAC setting. Trimming finds, for each module, a common target threshold
+and a `vtrim`, and for each channel the trimbit (0 to 63) that moves its
+threshold onto the target.
+
+## Quick start
+
+Write an example configuration, edit it, and run it:
+
+```bash
+mythencal trim --example > trim.toml
+mythencal trim trim.toml
+```
+
+When the trimming is done, look at the result and copy the trimbit files to
+the settings folder of the detector:
+
+```bash
+mythencal plot trim.toml
+mythencal copytrim trim.toml /path/to/settingspath
+```
+
+## The five steps
+
+A trimming is five steps. The first three and the last each record one scan.
+
+| Step | Scan | Result |
+|---|---|---|
+| `threshold` | threshold scan with trimbits 0 | target threshold per module, target counts per channel |
+| `vtrim` | vtrim scan with trimbits 63 | vtrim per module |
+| `trimbits` | trimbit scan at the target threshold and vtrim | trimbit per channel |
+| `trimfile` | none | trimbit files written and loaded |
+| `verify` | threshold scan with the trimbits loaded | threshold of every channel after trimming |
+
+The scans and results of a gain mode go into one HDF5 **run file**. A step
+can be run again on an existing run file by leaving the earlier steps out of
+`steps`, and every step can be analysed again later without the detector
+(`analyze_only = true`). The layout of the file is described in
+[`trimming.run`](reference/trimming/run.md).
+
+## The configuration file
+
+This is the file that `mythencal trim --example` prints:
+
+```toml title="example.toml"
+--8<-- "src/mythencal/trimming/example.toml"
+```
+
+All keys and their checks are described in
+[`trimming.config`](reference/trimming/config.md).
+
+## Where the measuring time goes
+
+The scans can have different exposure times; the target counts are scaled to
+the exposure of each scan.
+
+- The **threshold scan** sets the target of every channel, so it is the one
+  that needs the counts. Its accuracy depends on the exposure summed over the
+  scan, not on the number of steps: fewer steps with a longer exposure save
+  the overhead of the steps.
+- The **trimbit scan** gets by with about a tenth of that exposure per step.
+- The **vtrim scan** needs little: it gives one number per module.
+- The **verify scan** does not change the trimming, it only measures it.
+
+!!! note "To be written"
+
+    How the target threshold, the vtrim and the trimbits are chosen, how to
+    read the tables and warnings a trimming prints, and what the figures show.

@@ -1,0 +1,3 @@
+# cli
+
+::: mythencal.cli
