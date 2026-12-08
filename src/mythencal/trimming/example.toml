@@ -3,12 +3,29 @@
 #   mythencal trim this_file.toml
 
 energy = 8000            # eV, only used in the file name
-exptime = 0.1            # s
+exptime = 0.1            # s, of the threshold scan and of the scans without a time of their own
+
+# Exposure times of the other scans. The target counts are scaled to the
+# exposure of each scan, so the time can go where it is needed: the
+# threshold scan sets the target of every channel and needs the counts, the
+# trimbit scan gets by with about a tenth of its exposure per step and the
+# vtrim scan with less. The verify scan only measures the result.
+# exptime_vtrim = 0.02
+# exptime_trimbits = 0.05
+# exptime_verify = 0.1
 findex = 103
 # Each gain mode goes to <fpath>/<settings>/<gain>/
 fpath = "/mnt/ssd/mythen"
 highvoltage = 200
 vicin = 1500
+
+# Range and step of the vtrim and trimbit scans [start, stop, step], and the
+# step of the verify scan, which has the range of the threshold scan. Fewer
+# steps with a longer exposure save the overhead of the steps. The fit of the
+# trimbit scan takes 7 scan points on either side of the target, whatever the step.
+# vtrim_scan = [0, 2800, 20]
+# trimbit_scan = [0, 63, 1]
+# verify_step = 10         # DAC; left out, the step of the threshold scan
 
 nsigma = 3               # target threshold: median + nsigma rms
 

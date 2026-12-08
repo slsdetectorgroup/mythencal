@@ -114,3 +114,26 @@ def test_later_steps_go_stale(tmp_path):
     assert [run.status(s) for s in STEPS] == ["acquired", "stale", "stale", "stale", "stale"]
     text = run.summary()
     assert "threshold  acquired" in text and "verify     stale" in text
+
+
+def test_scans_follow_the_threshold_scan_unless_set(tmp_path):
+    from mythencal.trimming.run import step_exptime, verify_scan
+    run = TrimRun.create(tmp_path / "r.h5", dict(exptime=0.2, threshold_scan=(1400, 900, -5)), [1])
+    cfg = run.config
+    assert [step_exptime(cfg, s) for s in ("threshold", "vtrim", "trimbits", "verify")] == [0.2] * 4
+    assert cfg["verify_step"] == 5 and verify_scan(cfg) == (1500, 1000, -5)
+    data = np.zeros((1, 3, 1280))
+    run.write_scan("threshold", [3, 2, 1], data)
+    run.write_scan("vtrim", [1, 2, 3], data)
+    assert run.scan_exptime("vtrim") == 0.2 and run.target_scale("vtrim") == 1
+
+    run.set_config(exptime_vtrim=0.05, verify_step=15)
+    assert step_exptime(run.config, "vtrim") == 0.05 and step_exptime(run.config, "trimbits") == 0.2
+    assert verify_scan(run.config) == (1500, 1005, -15)            # ends on its last value
+    assert run.scan_exptime("vtrim") == 0.2                        # the recorded scan keeps its own
+    run.write_scan("vtrim", [1, 2, 3], data)
+    assert run.scan_exptime("vtrim") == 0.05 and run.target_scale("vtrim") == pytest.approx(0.25)
+    run.set_config(exptime_vtrim=None)
+    assert run.config["exptime_vtrim"] == 0.2
+    with pytest.raises(ValueError, match="above 0"):
+        run.set_config(exptime_verify=0)

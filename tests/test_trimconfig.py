@@ -105,6 +105,15 @@ def test_the_example_configuration_is_valid():
     (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
     (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
     (("energy = 8000", "energy = 8000 = 1"), "trim.toml"),
+    (("nsigma = 3", "exptime_vtrim = 0"), "exptime_vtrim must be above 0"),
+    (("nsigma = 3", 'exptime_verify = "short"'), "must be a number"),
+    (("nsigma = 3", "exptime_threshold = 1"), "unknown key"),
+    (("nsigma = 3", "trimbit_scan = [0, 63, 2]"), "do not end on 63; the stop could be 62"),
+    (("nsigma = 3", "trimbit_scan = [0, 64, 2]"), "within 0 to 63"),
+    (("nsigma = 3", "trimbit_scan = [0, 63, -1]"), "other sign of step"),
+    (("nsigma = 3", "vtrim_scan = [800, 2400]"), "three whole numbers"),
+    (("nsigma = 3", "vtrim_scan = [800, 3000, 40]"), "within 0 to 2800"),
+    (("nsigma = 3", "verify_step = -5"), "verify_step must be above 0"),
 ])
 def test_mistakes_are_reported(tmp_path, change, message):
     f = tmp_path / "trim.toml"
@@ -239,7 +248,7 @@ def test_step_1_prints_a_table_per_module(tmp_path, det, capsys):
     out = capsys.readouterr().out
     lines = out.splitlines()
     start = lines.index("Step 1 of 5, threshold: threshold scan with trimbits 0")
-    assert lines[start + 1].startswith("  scan  vth1 1400 to 900 in 101 steps, taken ")
+    assert lines[start + 1].startswith("  scan  vth1 1400 to 900 in 101 steps of 0.1 s, taken ")
     assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "median", "rms", "plateau",
                                         "target", "counts", "threshold"]
     first, second = lines[start + 4].split(), lines[start + 5].split()
@@ -263,7 +272,7 @@ def test_step_2_prints_a_table_per_module(tmp_path, det, capsys):
     out = capsys.readouterr().out
     lines = out.splitlines()
     start = lines.index("Step 2 of 5, vtrim: vtrim scan with trimbits 63 at the target threshold")
-    assert lines[start + 1].startswith("  scan  vtrim 0 to 2800 in 141 steps, taken ")
+    assert lines[start + 1].startswith("  scan  vtrim 0 to 2800 in 141 steps of 0.1 s, taken ")
     assert lines[start + 3].split() == ["module", "serial", "threshold", "masked", "never", "median", "rms", "below",
                                         "vtrim"]
     vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
@@ -282,7 +291,7 @@ def test_step_3_prints_a_table_per_module(tmp_path, det, capsys):
     out = capsys.readouterr().out
     lines = out.splitlines()
     start = lines.index("Step 3 of 5, trimbits: trimbit scan at the target threshold and vtrim")
-    assert lines[start + 1].startswith("  scan  trimbits 0 to 63 in 64 steps, taken ")
+    assert lines[start + 1].startswith("  scan  trimbits 0 to 63 in 64 steps of 0.1 s, taken ")
     assert lines[start + 3].split() == ["module", "serial", "vtrim", "masked", "median", "rms", "at", "0", "at", "63"]
     vtrim, trimbits = run.read("vtrim", "vtrim"), run.read("trimbits", "trimbits")
     for imod in (0, 1):
@@ -370,7 +379,7 @@ def test_step_5_prints_a_table_per_module(tmp_path, det, capsys):
     out = capsys.readouterr().out
     lines = out.splitlines()
     start = lines.index("Step 5 of 5, verify: threshold scan with the trimbits loaded")
-    assert lines[start + 1].startswith("  scan  vth1 1500 to 1000 in 101 steps, taken ")
+    assert lines[start + 1].startswith("  scan  vth1 1500 to 1000 in 101 steps of 0.1 s, taken ")
     assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "target", "median", "offset", "rms",
                                         "before", "rms", "after", "outliers"]
     vth, before, after = run.read("threshold", "vth"), run.read("threshold", "fit"), run.read("verify", "fit")
@@ -458,3 +467,85 @@ def test_missing_files_are_named_in_full(tmp_path, det, monkeypatch):
     (tmp_path / "trim.toml").write_text(other.replace("findex = 6", "findex = 5"))
     with pytest.raises(SystemExit, match=f"cannot write the figure {re.escape(str(tmp_path / 'nowhere' / 'fig.png'))}"):
         quiet(cli.main, ["plot", "trim.toml", "--no-show", "--save", "nowhere/fig.png"])
+
+
+# ------------------------------------------------------------ scans of their own
+SCANS = """exptime_vtrim = 0.02
+exptime_trimbits = 0.05
+exptime_verify = 0.04
+vtrim_scan = [400, 2800, 40]
+trimbit_scan = [0, 62, 2]
+verify_step = 10"""
+
+
+def test_scan_settings_of_the_configuration(tmp_path):
+    cfg = trimconfig.load_config(write(tmp_path))
+    assert [cfg[k] for k in ("exptime_vtrim", "exptime_trimbits", "exptime_verify")] == [0.1, 0.1, 0.1]
+    assert cfg["vtrim_scan"] == (0, 2800, 20) and cfg["trimbit_scan"] == (0, 63, 1) and cfg["verify_step"] is None
+    assert trimconfig.scan_settings(cfg, cfg["gains"][0])["verify_step"] == 5
+    cfg = trimconfig.load_config(write(tmp_path, extra=SCANS))
+    assert trimconfig.scan_settings(cfg, cfg["gains"][0]) == dict(
+        exptime_vtrim=0.02, exptime_trimbits=0.05, exptime_verify=0.04, vtrim_scan=(400, 2800, 40),
+        trimbit_scan=(0, 62, 2), verify_step=10)
+
+
+def test_scans_with_their_own_exposure_and_steps(tmp_path, det, monkeypatch, capsys):
+    """The counts of the simulated detector follow the exposure time: the
+    trimming is the same with shorter, coarser scans after the threshold scan."""
+    monkeypatch.setattr(FakeMythen3, "reference_exptime", 0.1)
+    (tmp_path / "plain").mkdir()
+    plain = quiet(cli.trim, str(write(tmp_path / "plain")))[0]
+    capsys.readouterr()
+    run = cli.trim(str(write(tmp_path, extra=SCANS)))[0]
+    out = capsys.readouterr().out
+    assert "exposure 0.1 s (vtrim 0.02 s, trimbits 0.05 s, verify 0.04 s), high voltage" in out
+    assert "  scan  vtrim 400 to 2800 in 61 steps of 0.02 s, taken " in out
+    assert "  scan  trimbits 0 to 62 in 32 steps of 0.05 s, taken " in out
+    assert "  scan  vth1 1500 to 1000 in 51 steps of 0.04 s, taken " in out
+    assert [line for line in out.splitlines() if "WARNING" in line and "target counts" not in line] == []
+
+    # the detector was exposed as configured, scan by scan
+    assert det[1].exposures == [0.1] * 101 + [0.02] * 61 + [0.05] * 32 + [0.04] * 51
+    assert [run.scan_exptime(s) for s in ("threshold", "vtrim", "trimbits", "verify")] == [0.1, 0.02, 0.05, 0.04]
+    assert run.target_scale("vtrim") == pytest.approx(0.2) and run.target_scale("trimbits") == pytest.approx(0.5)
+    cfg = run.config
+    assert cfg["vtrim_scan"] == (400, 2800, 40) and cfg["trimbit_scan"] == (0, 62, 2) and cfg["verify_step"] == 10
+    # the counts of the scans are those of their exposure: the plateau of the trimbit scan is half that of step 1
+    plateau = np.median(run.read("threshold", "fit")["ampl"])
+    assert 0.4 * plateau < np.median(run.read_scan("trimbits")[1][:, -1]) < 0.65 * plateau
+
+    # the same detector (same seed) is trimmed the same way
+    assert abs(int(run.read("vtrim", "vtrim")[0]) - int(plain.read("vtrim", "vtrim")[0])) <= 40
+    same_vtrim = run.read("vtrim", "vtrim") == plain.read("vtrim", "vtrim")
+    diff = (run.read("trimbits", "trimbits") - plain.read("trimbits", "trimbits"))[same_vtrim]
+    if diff.size:
+        assert np.median(np.abs(diff)) <= 1
+    before, after = run.read("threshold", "fit")["flex"], run.read("verify", "fit")["flex"]
+    for imod in range(NMOD):
+        good = after[imod] > 0
+        assert good.sum() > 1200
+        assert after[imod][good].std() < 0.25 * before[imod][before[imod] > 0].std()
+        assert abs(np.median(after[imod][good]) - run.read("threshold", "vth")[imod]) < 3
+
+
+def test_scan_settings_change_with_their_step(tmp_path, det, monkeypatch, capsys):
+    monkeypatch.setattr(FakeMythen3, "reference_exptime", 0.1)
+    run = quiet(cli.trim, str(write(tmp_path)))[0]
+    assert run.config["exptime_trimbits"] == 0.1 and run.config["verify_step"] == 5
+    # a scan that is not taken again keeps its settings
+    extra = "exptime_trimbits = 0.03\ntrimbit_scan = [1, 63, 2]"
+    with pytest.raises(SystemExit, match=r"exptime_trimbits is 0.03 in the configuration, the trimbits scan was"
+                                         r" taken with 0.1; trimbit_scan is \[1, 63, 2\].*Run the step trimbits again"):
+        cli.trim(str(write(tmp_path, steps=["verify"], extra=extra)))
+    with pytest.raises(SystemExit, match="Run the step trimbits again"):
+        cli.trim(str(write(tmp_path, steps=["trimbits"], extra=extra + "\nanalyze_only = true")))
+    assert run.config["exptime_trimbits"] == 0.1
+    # with its step they change, and the threshold scan is kept
+    threshold = run.read_scan("threshold")[1]
+    quiet(cli.trim, str(write(tmp_path, steps=["trimbits", "trimfile", "verify"], extra=extra)))
+    np.testing.assert_array_equal(run.read_scan("threshold")[1], threshold)
+    assert run.config["exptime_trimbits"] == 0.03 and run.config["trimbit_scan"] == (1, 63, 2)
+    assert run.scan_exptime("trimbits") == 0.03 and len(run.read_scan("trimbits")[0]) == 32
+    assert [run.status(s) for s in STEPS] == ["done"] * 5
+    after = run.read("verify", "fit")["flex"][0]
+    assert after[after > 0].std() < 5

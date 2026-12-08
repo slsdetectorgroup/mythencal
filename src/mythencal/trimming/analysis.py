@@ -108,6 +108,18 @@ TRIMBIT_FIT_DTYPE = np.dtype([("crossing", "f8"), ("slope", "f8"), ("offset", "f
 FIT_SCURVE, FIT_LINE = 1, 2
 
 
+def scaled_fit(fit, scale):
+    """The S-curve records ``fit`` of a scan with ``scale`` times the
+    exposure: amplitude, baseline and counts follow the exposure, the
+    inflection point, noise and charge sharing do not."""
+    if scale == 1:
+        return fit
+    fit = fit.copy()
+    for name in ("ampl", "p0", "p1", "counts"):
+        fit[name] *= scale
+    return fit
+
+
 def find_trimbits(data, counts, smin=0, smax=63, fit=None, return_fit=False):
     """Trimbit per channel that brings its counts to the target ``counts``.
 
@@ -298,7 +310,7 @@ def analyze_threshold(run, force=False):
     target counts per channel."""
     if run.has_scan("threshold"):                  # without one the fit says so
         report.out(report.scan_line(f"vth{run.config['counter'] + 1}", run.read("threshold", "values"),
-                                    run.attrs("threshold").get("acquired")))
+                                    run.attrs("threshold").get("acquired"), run.scan_exptime("threshold")))
     vth, counts, fit = _fit_modules(run, "threshold", run.config["nsigma"])
     run.write_results("threshold", vth=vth, counts=counts, fit=fit)
     report.out(report.threshold_report(run, vth, counts, fit))
@@ -310,10 +322,11 @@ def analyze_vtrim(run, force=False):
     run.require("threshold", "vth", "counts")
     cfg = run.config
     values, data, valid = run.read_scan("vtrim")
-    report.out(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired")))
+    report.out(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired"),
+                                run.scan_exptime("vtrim")))
     _check_used(run, "vtrim", "vth", "threshold", force)
     _warn_lost("vtrim", valid)
-    counts = run.read("threshold", "counts")
+    counts = run.read("threshold", "counts") * run.target_scale("vtrim")    # at the exposure of this scan
     chanmask = run.chanmask
     fsc.sign = bool(cfg["sign"])
     nmod = data.shape[0]
@@ -334,13 +347,15 @@ def analyze_trimbits(run, force=False):
     run.require("threshold", "vth", "counts", "fit")
     run.require("vtrim", "vtrim")
     values, data, valid = run.read_scan("trimbits")
-    report.out(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired")))
+    report.out(report.scan_line("trimbits", values, run.attrs("trimbits").get("acquired"),
+                                run.scan_exptime("trimbits")))
     _check_used(run, "trimbits", "vth", "threshold", force)
     _check_used(run, "trimbits", "vtrim", "vtrim", force)
     _warn_lost("trimbits", valid)
-    counts = run.read("threshold", "counts")
+    scale = run.target_scale("trimbits")                    # target and S-curves at the exposure of this scan
+    counts = run.read("threshold", "counts") * scale
     # the scan is fitted with the S-curves of step 1 unless the configuration switches that off
-    fit = run.read("threshold", "fit") if run.config["fit_trimbits"] else None
+    fit = scaled_fit(run.read("threshold", "fit"), scale) if run.config["fit_trimbits"] else None
     fsc.sign = bool(run.config["sign"])
     nmod = data.shape[0]
     trimbits = np.zeros((nmod, data.shape[2]), dtype=np.int32)
@@ -428,7 +443,8 @@ def analyze_verify(run, force=False):
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         run.require(source, name)
     values = run.read_scan("verify")[0]
-    report.out(report.scan_line(f"vth{run.config['counter'] + 1}", values, run.attrs("verify").get("acquired")))
+    report.out(report.scan_line(f"vth{run.config['counter'] + 1}", values, run.attrs("verify").get("acquired"),
+                                run.scan_exptime("verify")))
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         _check_used(run, "verify", name, source, force)
     vth, counts, fit = _fit_modules(run, "verify", 0)
@@ -443,7 +459,7 @@ def _show_trimbit_fit(viewer, run):
     fit in the side bar and, on request, the fitted crossing of the target
     of every channel on the image."""
     records = np.concatenate(run.read("trimbits", "fit"))
-    scurves = np.concatenate(run.read("threshold", "fit"))
+    scurves = scaled_fit(np.concatenate(run.read("threshold", "fit")), run.target_scale("trimbits"))
     masked = np.zeros((run.nmod, len(records) // run.nmod), dtype=bool)
     for imod, channels in enumerate(run.chanmask):
         masked[imod, channels] = True
@@ -489,6 +505,10 @@ def ordered(steps):
 
 
 # ---------------------------------------------------- configuration file
+def _plain(value):
+    return list(value) if isinstance(value, tuple) else value
+
+
 def continue_run(cfg, gain, notes=None):
     """The existing run file of a gain mode, with the analysis settings of
     the configuration. The settings the scans were recorded with must be the
@@ -509,6 +529,17 @@ def continue_run(cfg, gain, notes=None):
     if differ:
         raise StepError(f"{path.name}: " + "; ".join(differ)
                         + ". Start a new run with 'threshold' among the steps to change this")
+    # The exposure time, range and step of a later scan can change under a
+    # run, when that scan is taken again.
+    scans={key: (old[key], value) for key, value in trimconfig.scan_settings(cfg, gain).items() if old[key]!=value}
+    again=[] if cfg["analyze_only"] else cfg["steps"]
+    kept=sorted({trimconfig.KEY_STEP[key] for key in scans} - set(again), key=STEPS.index)
+    if kept:
+        raise StepError(f"{path.name}: " + "; ".join(
+            f"{key} is {_plain(now)} in the configuration, the {trimconfig.KEY_STEP[key]} scan was taken with"
+            f" {_plain(was)}" for key, (was, now) in scans.items() if trimconfig.KEY_STEP[key] in kept)
+            + f". Run the step{'s' if len(kept) > 1 else ''} {', '.join(kept)} again to change this")
+    run.set_config(**{key: now for key, (was, now) in scans.items()})
     nmod=run.nmod
     new=dict(nsigma=float(cfg["nsigma"]), nsigma_vtrim=float(cfg["nsigma_vtrim"]),
              fit_trimbits=cfg["fit_trimbits"], nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"])
@@ -598,7 +629,7 @@ def plot_step(run, step):
             viewer.set_fit(np.concatenate(run.read(step, "fit")), fsc.evaluate, masked=masked.ravel())
         if step == "trimbits" and run.has(step, "trimbits") and run.has("threshold", "counts"):
             # without the fit the trimbit is the first with counts above target - sqrt(target), see find_trimbits
-            counts = np.concatenate(run.read("threshold", "counts")).astype(float)
+            counts = np.concatenate(run.read("threshold", "counts")) * run.target_scale("trimbits")
             viewer.set_chosen(np.concatenate(run.read(step, "trimbits")), target=counts,
                               cut=None if run.config["fit_trimbits"] else counts - np.sqrt(counts))
             if run.config["fit_trimbits"] and run.has(step, "fit") and run.has("threshold", "fit"):
@@ -611,7 +642,7 @@ def plot_step(run, step):
             for imod, channels in enumerate(run.chanmask):
                 masked[imod, channels] = True
             viewer.set_reached(per_channel.ravel(), run.read(step, "vtrim"),
-                               target=np.concatenate(run.read("threshold", "counts")).astype(float),
+                               target=np.concatenate(run.read("threshold", "counts")) * run.target_scale("vtrim"),
                                never=(per_channel == end).ravel(), masked=masked.ravel())
         viewers.append(viewer)
     if step == "threshold" and run.has(step, "counts"):

@@ -1,11 +1,18 @@
 """Configuration file of a trimming (TOML), read by ``mythencal trim``.
 
     energy = 8000            # eV, only used in the file name
-    exptime = 0.1            # s
+    exptime = 0.1            # s, of the threshold scan and of the scans without a time of their own
+    # exptime_vtrim = 0.02   # s, of the vtrim scan
+    # exptime_trimbits = 0.05
+    # exptime_verify = 0.1
     findex = 103
     fpath = "/mnt/ssd/mythen"
     highvoltage = 200
     vicin = 1500
+
+    # vtrim_scan = [0, 2800, 20]     # start, stop, step
+    # trimbit_scan = [0, 63, 1]
+    # verify_step = 10               # DAC; left out, the step of the threshold scan
 
     nsigma = 3               # target threshold: median + nsigma rms
     nsigma_vtrim = 3         # vtrim: median - nsigma_vtrim rms, of the channels that reach their target
@@ -29,6 +36,11 @@
     settings = "standard"
     threshold_scan = [1400, 900, -5]      # start, stop, step
 
+The scans may have different exposure times: the target counts of the
+threshold scan are scaled to the exposure of the scan they are compared
+with. The threshold scan is the one that needs the counts, see the example
+configuration.
+
 Each gain mode has a run file of its own,
 <fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5.
 With "threshold" among the steps a new run is started; without it the steps
@@ -42,7 +54,7 @@ from pathlib import Path
 
 import tomllib
 
-from .run import STEPS, NCHAN
+from .run import DEFAULT_CONFIG, STEP_EXPTIME, STEPS, NCHAN
 
 GAINS = ("defaultGain", "highestGain", "lowGain", "superHighGain", "lowestGain")
 SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}   # of slsdet.detectorSettings
@@ -50,7 +62,14 @@ SETTINGS = tuple(SETTINGS_NAME)
 
 REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
 DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, fit_trimbits=True, nph=None, chanmask={},
-                analyze_only=False, force=False, write_raw=False, plot=True, verbose=False)
+                analyze_only=False, force=False, write_raw=False, plot=True, verbose=False,
+                exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,         # None: exptime
+                vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_scan=DEFAULT_CONFIG["trimbit_scan"],
+                verify_step=None)                                                       # None: of the threshold scan
+SCAN_LIMITS = {"vtrim_scan": (0, 2800), "trimbit_scan": (0, 63)}      # lowest and highest value of a scan
+# the step whose scan a key of the configuration belongs to
+KEY_STEP = dict({key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_scan="trimbits",
+                verify_step="verify")
 GAIN_KEYS = ("gain", "settings", "threshold_scan")
 OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")       # the range of the threshold scan, before it was one key
 
@@ -69,6 +88,27 @@ def _number(cfg, key, kind=(int, float)):
         raise ConfigError(f"{key} must be a number, got {value!r}")
 
 
+def _scan_range(key, scan, limits=None):
+    """Checked (start, stop, step) of a scan; with ``limits`` (low, high) the
+    scan has to stay inside and end on its stop."""
+    if (not isinstance(scan, (list, tuple)) or len(scan) != 3
+            or any(isinstance(v, bool) or not isinstance(v, int) for v in scan)):
+        raise ConfigError(f"{key} must be three whole numbers [start, stop, step], got {scan!r}")
+    start, stop, step = scan
+    if step == 0:
+        raise ConfigError(f"the step of {key} must not be 0")
+    if (stop - start) * step <= 0:
+        raise ConfigError(f"a {key} from {start} to {stop} needs the other sign of step ({step})")
+    if limits is not None:
+        low, high = limits
+        if not (low <= start <= high and low <= stop <= high):
+            raise ConfigError(f"{key} must stay within {low} to {high}, got {start} to {stop}")
+        if (stop - start) % step:
+            last = start + ((stop - start) // step) * step
+            raise ConfigError(f"{key}: steps of {step} from {start} do not end on {stop}; the stop could be {last}")
+    return tuple(scan)
+
+
 def check_config(raw, source="configuration"):
     """Validated copy of the dict read from the file, with the defaults filled in."""
     known = set(REQUIRED) | set(DEFAULTS)
@@ -84,6 +124,18 @@ def check_config(raw, source="configuration"):
 
     for key in ("energy", "exptime", "nsigma", "nsigma_vtrim"):
         _number(cfg, key)
+    for key in ("exptime", *STEP_EXPTIME.values()):
+        if cfg[key] is None:
+            cfg[key] = cfg["exptime"]
+        _number(cfg, key)
+        if cfg[key] <= 0:
+            raise ConfigError(f"{key} must be above 0, got {cfg[key]!r}")
+    for key, limits in SCAN_LIMITS.items():
+        cfg[key] = _scan_range(key, cfg[key], limits)
+    if cfg["verify_step"] is not None:
+        _number(cfg, "verify_step", int)
+        if cfg["verify_step"] <= 0:
+            raise ConfigError(f"verify_step must be above 0, got {cfg['verify_step']!r}")
     for key in ("findex", "highvoltage", "vicin"):
         _number(cfg, key, int)
     for key in ("analyze_only", "force", "write_raw", "plot", "verbose", "fit_trimbits"):
@@ -147,18 +199,10 @@ def check_config(raw, source="configuration"):
             raise ConfigError(f"unknown gain '{g['gain']}'; the gains are {list(GAINS)}")
         if g["settings"] not in SETTINGS:
             raise ConfigError(f"unknown settings '{g['settings']}'; the settings are {list(SETTINGS)}")
-        scan = g["threshold_scan"]
-        if (not isinstance(scan, list) or len(scan) != 3
-                or any(isinstance(v, bool) or not isinstance(v, int) for v in scan)):
-            raise ConfigError(f"threshold_scan of {g['gain']} must be three whole numbers"
-                              f" [start, stop, step], got {scan!r}")
-        start, stop, step = scan
-        if step == 0:
-            raise ConfigError(f"{g['gain']}: the step of threshold_scan must not be 0")
-        if (stop - start) * step <= 0:
-            raise ConfigError(f"{g['gain']}: a threshold_scan from {start} to {stop}"
-                              f" needs the other sign of step ({step})")
-        g["threshold_scan"] = tuple(scan)
+        try:
+            g["threshold_scan"] = _scan_range("threshold_scan", g["threshold_scan"])
+        except ConfigError as e:
+            raise ConfigError(f"{g['gain']}: {e}") from None
         if (g["gain"], g["settings"]) in seen:
             raise ConfigError(f"gain {g['gain']} with settings {g['settings']} is given twice")
         seen.add((g["gain"], g["settings"]))
@@ -180,8 +224,19 @@ def load_config(path):
     return cfg
 
 
+def scan_settings(cfg, gain=None):
+    """The exposure times, ranges and steps of the scans after the threshold
+    scan, as the run file stores them. With ``gain`` the step of the verify
+    scan is always a number, that of the threshold scan when it is left out."""
+    out = {key: cfg[key] for key in KEY_STEP}
+    if gain is not None and out["verify_step"] is None:
+        out["verify_step"] = abs(gain["threshold_scan"][2])
+    return out
+
+
 def run_name(cfg, gain):
-    """Base file name of the run of one gain mode."""
+    """Base file name of the run of one gain mode; the exposure time in it
+    is that of the threshold scan."""
     return (f"{gain['settings']}_{gain['gain']}_{cfg['energy']:g}eV_{cfg['highvoltage']}V_"
             f"{int(round(1000 * cfg['exptime']))}ms")
 

@@ -22,7 +22,7 @@ from rich.theme import Theme
 
 from .. import fit_scurve as fsc
 from . import plot
-from .run import STEPS
+from .run import STEPS, exposure_text
 from .trimfile import dac_index
 
 MIN_TARGET_COUNTS = 1000     # recommended minimum of the target counts
@@ -154,7 +154,7 @@ def opening(run, steps, how, notes=()):
     lines = [Text(f"Trimming {cfg['name']}, index {cfg['findex']}", style="bold"),
              _labelled("run file", f"{run.path} ({how})", 8),
              _labelled("detector", f"{run.nmod} module{'s' if run.nmod != 1 else ''}, counter {cfg['counter']},"
-                                   f" exposure {cfg['exptime']:g} s, high voltage {cfg['highvoltage']} V", 8),
+                                   f" exposure {exposure_text(cfg)}, high voltage {cfg['highvoltage']} V", 8),
              _labelled("steps", ", ".join(steps), 8)]
     return _lines(lines + [Text.assemble("  ", note) for note in notes] + [""])
 
@@ -230,9 +230,10 @@ def table(columns, rows, indent="  ", left=(), flagged=()):
     return _lines(lines)
 
 
-def scan_line(name, values, acquired):
+def scan_line(name, values, acquired, exptime=None):
     """One line on the recorded scan of a step."""
     return _labelled("scan", f"{name} {values[0]:g} to {values[-1]:g} in {len(values)} steps"
+                             + (f" of {exptime:g} s" if exptime else "")
                              + (f", taken {acquired}" if acquired else ""))
 
 

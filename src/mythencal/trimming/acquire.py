@@ -29,7 +29,7 @@ from . import config as trimconfig
 from . import report
 from .analysis import analyze_step, continue_run, ordered, plot_step, trim_file_base, write_trim_files
 from .detector import COUNTER_DAC
-from .run import NCHAN, STEPS, TrimRun, scan_values
+from .run import NCHAN, STEPS, TrimRun, scan_values, step_exptime, verify_scan
 
 
 DAC_SETTLE = 0.05   # seconds between setting the dac and starting the detector
@@ -116,7 +116,7 @@ def scan(det, rx, dac, start, stop, step, progress=True):
 def new_run(det, name, minthr, maxthr, thrstep, nph, nsigma, chanmask, path=None, counter=0, write_raw=False,
             **extra):
     """Start the run file of a trimming with the detector as it is set up now
-    (gain, settings, exposure time, high voltage, vicin). The file is
+    (gain, settings, exposure time of the threshold scan, high voltage, vicin). The file is
     <fpath>/<name>_<findex>.h5 of the detector unless ``path`` is given; an
     existing file is replaced. ``nph`` is the expected plateau: one entry
     per module, one number for all, or None for the automatic noise cut.
@@ -129,10 +129,11 @@ def new_run(det, name, minthr, maxthr, thrstep, nph, nsigma, chanmask, path=None
     return TrimRun.create(path, config, det.serials, chanmask, det.dacs(), overwrite=True)
 
 
-def apply_config(det, cfg):
-    """Set up the detector as the run file says. Every step starts with
-    this and then sets its own trimbits, vtrim and thresholds."""
-    det.configure(cfg["exptime"], cfg["highvoltage"], cfg["vicin"], cfg["gaincaps"], cfg["settings"],
+def apply_config(det, cfg, step="threshold"):
+    """Set up the detector as the run file says, with the exposure time of
+    ``step``. Every step starts with this and then sets its own trimbits,
+    vtrim and thresholds."""
+    det.configure(step_exptime(cfg, step), cfg["highvoltage"], cfg["vicin"], cfg["gaincaps"], cfg["settings"],
                   cfg["write_raw"])
 
 
@@ -171,7 +172,7 @@ def acquire_vtrim(det, rx, run):
     cfg = run.config
     ic = cfg["counter"]
     vth = run.read("threshold", "vth")
-    apply_config(det, cfg)
+    apply_config(det, cfg, "vtrim")
     det.set_trimval(63)
     det.set_counters([ic])
     det.set_thresholds(vth, counter=ic)
@@ -190,7 +191,7 @@ def acquire_trimbits(det, rx, run):
     ic = cfg["counter"]
     vth = run.read("threshold", "vth")
     vtrim = run.read("vtrim", "vtrim")
-    apply_config(det, cfg)
+    apply_config(det, cfg, "trimbits")
     det.set_counters([ic])
     det.set_thresholds(vth, counter=ic)
     det.set_dac("vtrim", vtrim)
@@ -233,13 +234,11 @@ def acquire_verify(det, rx, run):
     cfg = run.config
     ic = cfg["counter"]
     base = trim_file_base(run)
-    apply_config(det, cfg)
+    apply_config(det, cfg, "verify")
     det.load_trimbits(base)
     det.set_counters([ic])
     det.set_thresholds(None, counter=ic)
-    start, stop, step = cfg["threshold_scan"]
-    off = cfg["verify_offset"]
-    values, data, valid = _scan(det, rx, run, "trimmed", COUNTER_DAC[ic], (start + off, stop + off, step))
+    values, data, valid = _scan(det, rx, run, "trimmed", COUNTER_DAC[ic], verify_scan(cfg))
     run.write_scan("verify", values, data, valid, vth=run.read("threshold", "vth"),
                    vtrim=run.read("vtrim", "vtrim"), trimbits=run.read("trimfile", "trimbits"))
     # the scan leaves the thresholds at its last value: back to the trimmed state
@@ -299,7 +298,8 @@ def trim_config(det, rx, cfg, gain):
         det.set_counters([0, 1, 2])
         run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
-                      nsigma_vtrim=cfg["nsigma_vtrim"], fit_trimbits=cfg["fit_trimbits"])
+                      nsigma_vtrim=cfg["nsigma_vtrim"], fit_trimbits=cfg["fit_trimbits"],
+                      **trimconfig.scan_settings(cfg))
         how, notes = "new", []
     else:
         how, notes = "continued", []

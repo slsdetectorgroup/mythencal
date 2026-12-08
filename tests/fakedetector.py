@@ -105,6 +105,9 @@ class _Receiver:
 
 
 class FakeMythen3:
+    # exposure time at which the counts are those of the model; None: the counts do not follow the exposure
+    reference_exptime = None
+
     def __init__(self, nmod=2, seed=0, plateau=2000.0, spread=20.0, noise=12.0, serials=None, lose=()):
         """``lose`` is a list of (module, frame) whose data does not arrive."""
         rng = np.random.default_rng(seed)
@@ -138,6 +141,7 @@ class FakeMythen3:
         self.plateau = plateau * rng.normal(1, 0.05, (nmod, NCHAN))
         self.noise = noise
         self.dead = []                        # (module, channel) that never count
+        self.exposures = []                   # exposure time of every frame taken
 
     # ------------------------------------------------------------ interface
     def receivers(self):
@@ -206,6 +210,7 @@ class FakeMythen3:
     def startDetector(self):
         if not self._receiving:
             raise RuntimeError("fake detector: startDetector without receiver")
+        self.exposures.append(self.exptime)
         for imod in range(self.nmod):
             frame = self._expose(imod)
             if (imod, self._frame) in self._lose:
@@ -228,6 +233,8 @@ class FakeMythen3:
             mean = (0.5 * self.plateau[imod] * (1 + erf((flex - vth) / (self.noise * np.sqrt(2))))
                     * (1 + 0.0005 * np.clip(flex - vth, 0, None)))
             mean = mean + 1e5 * np.exp(-np.clip(vth - shift - 850, -100, None) / 15)
+            if self.reference_exptime:
+                mean = mean * self.exptime / self.reference_exptime
             counts = self._rng.poisson(mean)
             for m, ch in self.dead:
                 if m == imod:

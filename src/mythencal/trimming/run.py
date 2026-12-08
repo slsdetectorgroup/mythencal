@@ -9,7 +9,7 @@ The trimming is done in five steps, each with a group of its own in the file:
         chanmask [nmod, 1280]    True for channels left out of the analysis
         dacs     [ndac, nmod]    dacs of the detector when the run was created
     /threshold   threshold scan with trimbits 0
-        values [nsteps], data [nmod, nsteps, 1280], valid [nmod, nsteps]
+        values [nsteps], data [nmod, nsteps, 1280], valid [nmod, nsteps]; attribute exptime
         fit [nmod, 1280] (fit_scurve.FIT_DTYPE), vth [nmod], counts [nmod, 1280]
     /vtrim       vtrim scan with trimbits 63 at the target threshold
         values, data, valid, vth_used [nmod]
@@ -26,7 +26,9 @@ The trimming is done in five steps, each with a group of its own in the file:
 ``values``, ``data`` and ``valid`` are what the detector recorded (``valid``
 is False for a frame that was lost), the ``*_used`` datasets are the settings
 the scan was taken with, and the rest are results that can be computed again
-from the recorded data.
+from the recorded data. Every scan has an exposure time of its own (the
+``exptime`` attribute of its group): the target counts of the threshold scan
+are scaled to the exposure of the scan they are compared with.
 
 Every step group has a ``status`` attribute:
 
@@ -57,14 +59,50 @@ SCAN_DATASETS = ("values", "data", "valid")
 
 # Every key of the configuration with its default. nph is the expected
 # plateau of the S-curve fit per module, None for the automatic noise cut.
+# exptime is the exposure of the threshold scan; the other scans have it too
+# unless exptime_<step> is given. The verify scan has the range of the
+# threshold scan, moved by verify_offset, in steps of verify_step (None: the
+# step of the threshold scan).
 DEFAULT_CONFIG = dict(
     name="", findex=0, counter=0,
     gaincaps=0, settings="STANDARD", exptime=0.1, highvoltage=200, vicin=1500, dr=32,
+    exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,
     threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_scan=(0, 63, 1),
-    verify_offset=100,
+    verify_offset=100, verify_step=None,
     nsigma=3.0, nsigma_vtrim=3.0, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
     write_raw=False,
 )
+
+
+STEP_EXPTIME = {"vtrim": "exptime_vtrim", "trimbits": "exptime_trimbits", "verify": "exptime_verify"}
+# keys that are not stored when they are None: the value then follows another key
+FOLLOWING = (*STEP_EXPTIME.values(), "verify_step")
+
+
+def step_exptime(cfg, step):
+    """Exposure time of the scan of ``step`` in the configuration ``cfg``."""
+    value = cfg.get(STEP_EXPTIME.get(step, "exptime"))
+    return float(cfg["exptime"] if value is None else value)
+
+
+def verify_scan(cfg):
+    """(start, stop, step) of the verify scan: the range of the threshold
+    scan moved by verify_offset, in steps of verify_step; the stop is the
+    last value of the scan."""
+    start, stop, step = (int(v) for v in cfg["threshold_scan"])
+    if cfg.get("verify_step") is not None:
+        step = int(cfg["verify_step"]) * (1 if step > 0 else -1)
+    stop = start + ((stop - start) // step) * step
+    off = int(cfg["verify_offset"])
+    return start + off, stop + off, step
+
+
+def exposure_text(cfg):
+    """The exposure time of the scans as text, naming the ones that differ
+    from that of the threshold scan."""
+    other = [f"{step} {step_exptime(cfg, step):g} s" for step in STEP_EXPTIME
+             if step_exptime(cfg, step) != cfg["exptime"]]
+    return f"{cfg['exptime']:g} s" + (f" ({', '.join(other)})" if other else "")
 
 
 class StepError(RuntimeError):
@@ -183,6 +221,10 @@ class TrimRun:
             cfg[key] = tuple(cfg[key])
         cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
         cfg["fit_trimbits"] = bool(cfg["fit_trimbits"])
+        # not stored: the exposure of the threshold scan, and its step
+        for key in STEP_EXPTIME.values():
+            cfg.setdefault(key, cfg["exptime"])
+        cfg.setdefault("verify_step", abs(cfg["threshold_scan"][2]))
         return cfg
 
     def set_config(self, **changes):
@@ -194,6 +236,11 @@ class TrimRun:
         with h5py.File(self.path, "a") as f:
             nmod = len(f["config/serials"])
             for key, value in changes.items():
+                if key in FOLLOWING and value is None:
+                    f["config"].attrs.pop(key, None)
+                    continue
+                if key in FOLLOWING and not value > 0:
+                    raise ValueError(f"{key} must be above 0, got {value}")
                 if key == "nph":
                     if value is None or np.isscalar(value):
                         value = [value] * nmod
@@ -269,10 +316,12 @@ class TrimRun:
                 f[later].attrs["status"] = "stale"
 
     # ---------------------------------------------------------------- scans
-    def write_scan(self, step, values, data, valid=None, **used):
+    def write_scan(self, step, values, data, valid=None, exptime=None, **used):
         """Store a recorded scan, replacing everything the step had before.
-        ``used`` are the settings the scan was taken with, stored as
-        ``<name>_used`` (give the names without the suffix)."""
+        ``exptime`` is the exposure time of the scan, by default that of the
+        configuration for the step. ``used`` are the settings the scan was
+        taken with, stored as ``<name>_used`` (give the names without the
+        suffix)."""
         self._check_step(step)
         values = np.asarray(values)
         data = np.asarray(data)
@@ -280,6 +329,8 @@ class TrimRun:
             raise ValueError(f"scan data {data.shape} must be (nmod, {len(values)} steps, nchan)")
         if valid is None:
             valid = np.ones(data.shape[:2], dtype=bool)
+        if exptime is None:
+            exptime = step_exptime(self.config, step)
         with h5py.File(self.path, "a") as f:
             if step in f:
                 del f[step]
@@ -291,7 +342,26 @@ class TrimRun:
                 g.create_dataset(f"{name}_used", data=np.asarray(value))
             g.attrs["status"] = "acquired"
             g.attrs["acquired"] = _now()
+            g.attrs["exptime"] = float(exptime)
             self._mark_later_stale(f, step)
+
+    def scan_exptime(self, step):
+        """Exposure time the recorded scan of ``step`` was taken with; in a
+        run file from before the scans had their own it is that of the run."""
+        value = self.attrs(step).get("exptime")
+        return float(self.config["exptime"] if value is None else value)
+
+    def target_scale(self, step):
+        """What the target counts and the S-curves of the threshold scan are
+        multiplied with to compare them with the scan of ``step``: the ratio
+        of the exposure times."""
+        own, threshold = self.scan_exptime(step), self.scan_exptime("threshold")
+        if own == threshold:
+            return 1.0
+        if threshold <= 0:
+            raise StepError(f"the threshold scan has no exposure time to scale its counts to the {own:g} s of"
+                            f" the {step} scan")
+        return own / threshold
 
     def read_scan(self, step):
         """(values, data, valid) of the recorded scan of ``step``."""
@@ -344,7 +414,7 @@ class TrimRun:
         cfg = self.config
         lines = [f"{self.path}",
                  f"  {cfg['name']} index {cfg['findex']}, {self.nmod} module(s), counter {cfg['counter']},"
-                 f" exposure {cfg['exptime']:g} s"]
+                 f" exposure {exposure_text(cfg)}"]
         with h5py.File(self.path, "r") as f:
             for step in STEPS:
                 if step not in f:
