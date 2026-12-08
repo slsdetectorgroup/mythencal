@@ -8,7 +8,7 @@
     vicin = 1500
 
     nsigma = 3               # target threshold: median + nsigma rms
-    nsigma_vtrim = 3         # vtrim: median - nsigma_vtrim rms
+    nsigma_vtrim = 3         # vtrim: median - nsigma_vtrim rms, of the channels that reach their target
 
     # Expected plateau counts for the noise cut of the S-curve fit. Left out,
     # the cut is taken from the data. One number, or one entry per module

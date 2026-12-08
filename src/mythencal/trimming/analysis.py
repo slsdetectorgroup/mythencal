@@ -59,9 +59,11 @@ def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channe
     """Vtrim at which trimbit 63 brings the channels to their target counts.
 
     It is the median of the vtrim found for the channels minus ``nSigma``
-    times their rms, but not below the lowest of them. Without a channel to
-    go by (all masked or without target counts) it is 800, or 1500 for the
-    other sign of the scan.
+    times their rms, but not below the lowest of them. Channels that never
+    reach their target are left out of all three: they sit at the end of the
+    scan, as does a channel that reaches its target at the last step only.
+    Without a channel to go by (all masked, without target counts or never
+    reaching them) it is 800, or 1500 for the other sign of the scan.
 
     ``counts`` is modified in place (masked channels get the median). With
     ``return_channels`` the vtrim found for every channel is returned too."""
@@ -81,7 +83,7 @@ def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channe
     for ich in chanmask:
         counts[ich]=0
     vtrim0 = 800 if fsc.sign else 1500
-    vv = flex[counts > 0]
+    vv = flex[(counts > 0) & (flex != vtrim[inds][-1])]
     if len(vv):
         vtrim0 = max(np.median(vv) - nSigma * np.sqrt(np.var(vv)), min(vv))
     if len(counts[counts==0])>0:

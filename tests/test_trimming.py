@@ -20,7 +20,8 @@ def quiet(f, *a, **k):
 
 
 def loop_find_target_vtrim(data, smin, smax, counts, chanmask, nSigma=5):
-    """Original implementation (loops), returning flex per channel as well."""
+    """The original implementation (loops), but for the channels that never
+    reach their target: they are left out of the median, rms and minimum."""
     sstep = (smax - smin) / (data.shape[0] - 1)
     vtrim = np.arange(smin, smax + sstep, sstep)
     inds = np.arange(0, vtrim.shape[0])
@@ -39,7 +40,7 @@ def loop_find_target_vtrim(data, smin, smax, counts, chanmask, nSigma=5):
     vtrim0 = 800 if fsc.sign else 1500
     for ich in chanmask:
         counts[ich] = 0
-    vv = flex[np.where(counts > 0)]
+    vv = flex[np.where((counts > 0) & (flex != vtrim[inds[-1]]))]
     if len(vv) > 0:
         meanf = np.median(vv)
         sigmaf = np.sqrt(np.var(vv))
@@ -126,7 +127,9 @@ def test_real_scans_match_stored_loop_results():
     ref = np.load(DATA / "mythen3_trim_scans.npz")
     counts = ref["counts"].copy()
     vtrim0 = quiet(trimming.find_target_vtrim, ref["vt_scan"], 0, 2800, counts, list(ref["chanmask"]), 3)
-    assert vtrim0 == pytest.approx(float(ref["vtrim0"]), abs=1e-9)
+    # the stored 661 counted the 28 channels that never reach their target: without them the cut
+    # (median 1460 - 3 * 159) is below the lowest channel, which the vtrim is then put at
+    assert float(ref["vtrim0"]) == pytest.approx(660.99, abs=0.01) and vtrim0 == 1100
     np.testing.assert_array_equal(counts, ref["counts_after_vtrim"])
     tb = quiet(trimming.find_trimbits, ref["tb_scan"], counts, 0, 63)
     np.testing.assert_array_equal(tb, ref["tb"])

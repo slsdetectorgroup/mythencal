@@ -102,7 +102,7 @@ def vtrim_rows(*modules, counts=None):
 def test_vtrim_rows():
     table, warnings = vtrim_rows(vtrim_module(), vtrim_module(nnever=10, nbelow=20, nmasked=30))
     assert table[0] == [0, "0100", 1200, 0, 0, "1500", "0", 0, 1000]
-    cross = np.r_[np.zeros(10), np.full(20, 900.0), np.full(NCHAN - 60, 1500.0)]     # what is not masked
+    cross = np.r_[np.full(20, 900.0), np.full(NCHAN - 60, 1500.0)]     # not masked and reaching the target
     assert table[1] == [1, "0101", 1201, 30, 10, "1500", f"{np.std(cross):.0f}", 20, 1000]
     assert warnings == []
 

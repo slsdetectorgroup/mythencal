@@ -27,7 +27,8 @@ vtrim of each module was chosen in step 2:
                                  side by side, with the median of each module
                                  and the vtrim chosen for it; below, how many
                                  channels of each module never reach their
-                                 target inside the scan
+                                 target inside the scan (they are left out of
+                                 the median and of the choice)
     one figure per named module  the same for one module with the spread
                                  (median +- sigma), the cut median - nsigma
                                  sigma that the choice is made from, and the
@@ -246,13 +247,14 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
 def vtrim_stats(vt, imod):
     """Of module ``imod``: channel numbers and their vtrim without the masked
     channels, which of them never reach their target, and the median and
-    sigma the choice of vtrim is made from (as find_target_vtrim does)."""
+    sigma the choice of vtrim is made from: those of the channels that do
+    reach it (as find_target_vtrim does)."""
     keep = ~vt["masked"][imod]
     chan, cross = np.flatnonzero(keep), vt["per_channel"][imod][keep]
     never = cross == vt["end"]
-    if not len(cross):
+    if never.all():
         return chan, cross, never, np.nan, np.nan
-    return chan, cross, never, float(np.median(cross)), float(np.std(cross))
+    return chan, cross, never, float(np.median(cross[~never])), float(np.std(cross[~never]))
 
 
 def plot_vtrim(vt, serials, title, modules):
@@ -333,7 +335,8 @@ def plot_vtrim_module(vt, serials, title, imod):
                  orientation="horizontal", color="C0", alpha=0.7)
     axh.set_xlabel("Channels")
     fig.suptitle(f"Vtrim of module {imod} ({serials[imod]:04d}) (step 2): {title}\n"
-                 f"chosen vtrim: median − {nsigma:g}σ, but not below the lowest channel")
+                 f"chosen vtrim: median − {nsigma:g}σ of the channels that reach their target,"
+                 " but not below the lowest of them")
     fig.canvas.manager.set_window_title(f"Vtrim of module {imod}")
     return fig
 

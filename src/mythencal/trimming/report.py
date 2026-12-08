@@ -281,8 +281,8 @@ VTRIM_COLUMNS = ("module", "serial", "threshold", "masked", "never", "median", "
 def vtrim_rows(serials, vth, counts, vt):
     """Step 2, one row per module and the warnings: the threshold of the
     scan, the channels masked and those that never reach their target, the
-    median and rms of the vtrim at which the channels reach it, the channels
-    that do so below the chosen vtrim, and that vtrim. ``vt`` is what
+    median and rms of the vtrim at which the other channels reach it, the
+    channels that do so below the chosen vtrim, and that vtrim. ``vt`` is what
     plot.read_vtrim returns, so the numbers are those of its figures."""
     rows, warnings = [], []
     for imod in range(len(vth)):
@@ -290,7 +290,7 @@ def vtrim_rows(serials, vth, counts, vt):
         chosen = int(vt["vtrim"][imod])
         masked = int(vt["masked"][imod].sum())
         start = [imod, f"{int(serials[imod]):04d}", int(vth[imod]), masked]
-        if not (counts[imod][chan] > 0).any():
+        if not ((counts[imod][chan] > 0) & ~never).any():
             rows.append(start + ["-", "-", "-", "-", chosen])
             _flag(warnings, imod, "vtrim", f"no channel to choose the vtrim from, it is the default {chosen}")
             continue
