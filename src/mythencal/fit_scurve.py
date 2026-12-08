@@ -68,6 +68,7 @@ FLEX_LIMITS = (200.0, 2800.0)
 MIN_AMPL0 = 100.0        # smallest expected plateau accepted by init_params
 
 # automatic noise cut, see auto_fit_range
+EDGE_MIN_GAIN = 1.5            # the counts of the median curve grow at least this much across the edge
 EDGE_NSIGMA = 3.5              # the plateau window starts this many edge widths below the edge
 PLATEAU_WINDOW = 30.0          # width of the plateau window (DAC)
 NOISE_ONSET_GUARD = 30.0       # the window stays this far from the noise onset of the median curve (DAC)
@@ -204,6 +205,15 @@ def _median_curve(xs, ys):
             top, ipk = rise[i], i
         if (i > ipk + 1 and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
                 and sm[ipk] > level):
+            # The baseline is not flat: it rises slowly towards the edge, and
+            # with few counts the median curve does so in whole counts, which
+            # looks like a slope peak that drops again. Across an edge the
+            # counts multiply, across such a step they hardly change.
+            start = ipk
+            while start > 0 and rise[start - 1] > 0.5 * top:
+                start -= 1
+            if sm[i] < EDGE_MIN_GAIN * max(sm[start], 1.0):
+                continue
             drop = i
             break
     if drop is None:                                    # the scan ends on the edge

@@ -296,3 +296,41 @@ def test_init_params_selects_the_cut(capsys):
     capsys.readouterr()
     assert fsc.init_params(1500, 40)["ampl0"] == fsc.MIN_AMPL0
     assert "raised to 100" in capsys.readouterr().out
+
+
+# median counts of a 5 ms threshold scan from 1600 to 1300 in steps of 5 DAC, above the edge
+BASELINE_5MS = [6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12,
+                12, 12, 13, 13, 13, 13, 14, 14, 14, 15, 15, 15, 16, 16, 16, 17, 17, 17, 17, 18, 18, 19, 20, 20, 20,
+                20, 22, 22, 23, 24, 25]
+
+
+@pytest.mark.parametrize("sgn", [True, False])
+def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn, monkeypatch):
+    """A short exposure: the baseline climbs from 6 to 25 counts before the
+    edge, in whole counts on the median curve, and has slope peaks of its
+    own (18, 19, 20 and then four times 20). They are not the edge."""
+    fsc.sign = sgn
+    rng = np.random.default_rng(11)
+    x = np.arange(1600.0, 895.0, -5.0)
+    thr = x if sgn else 2500.0 - x                       # the same curve mirrored for the other sign
+    nch = 1280
+    flex = rng.normal(1190, 20, nch)
+    nbase = len(BASELINE_5MS)
+    data = rng.poisson(model(x, flex, 40.0, 580.0, 0.0038, True) + 25.0)
+    scatter = rng.integers(-2, 3, (nbase, nch))
+    scatter[:, :nch // 2 + 1] = 0                        # more than half without: the median is the recorded one
+    data[:nbase] = np.maximum(np.asarray(BASELINE_5MS)[:, None] + scatter, 0)
+    assert (np.median(data[:nbase], axis=1) == BASELINE_5MS).all()
+    fsc.init_params(1500.0)
+    rec = fsc.fit_all_records(thr, data)
+    info = fsc.last_auto_info
+    edge = info["edge"] if sgn else 2500.0 - info["edge"]
+    assert 1150 < edge < 1230 and info["ampl0"] > 300
+    good = rec["flex"] > 0
+    found = rec["flex"] if sgn else 2500.0 - rec["flex"]
+    assert good.sum() > 0.95 * nch and abs(np.median((found - flex)[good])) < 6
+    # without the check on the gain across the edge a step of the baseline is taken for it
+    monkeypatch.setattr(fsc, "EDGE_MIN_GAIN", 0.0)
+    assert (fsc.fit_all_records(thr, data)["flex"] > 0).sum() < 0.2 * nch
+    edge = fsc.last_auto_info["edge"] if sgn else 2500.0 - fsc.last_auto_info["edge"]
+    assert edge > 1300
