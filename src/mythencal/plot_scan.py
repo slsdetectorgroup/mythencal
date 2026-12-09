@@ -22,12 +22,19 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
                       or where the channels reach their target (after set_reached)
     T                 show or hide the value chosen for each module (after set_reached)
     i                 show or hide the inflection points on the image (after set_fit)
+    F                 snap the channel panel to the fit of the selected channel (after set_fit)
     toolbar           pan and zoom as usual, all panels follow
 
 After ``set_fit`` the channel panel also draws the fitted curve of the
 selected channel over the threshold range the fit used, the side bar lists
 every parameter of its fit, and the channels without a fit have a red tick
-on the top edge of the image. The i key and a button of the side bar draw
+on the top edge of the image. The F key and the button "Snap to fit" zoom
+the channel panel to the fitted curve of the selected channel: the range of
+the scan the fit used and the counts in it, with a margin (the image follows
+in the scan range, its colours and the step panel in the counts; the home
+button of the toolbar goes back in the scan range, "Reset range" in the
+counts). The i key and
+a button of the side bar draw
 the inflection point (flex) of every fitted channel on the image as a white
 trace. The fit of another kind of scan can name another field for that, as
 the fit of a trimbit scan does with the trimbit at which it crosses the
@@ -84,6 +91,7 @@ _CURSOR = dict(color=_RED, lw=0.9, alpha=0.9)
 _CURVE = dict(color=_ACCENT, lw=0.9)
 _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
 _FIT = dict(color="#f08c00", lw=1.4)
+SNAP_MARGIN = 0.08       # margin around the fit that "Snap to fit" leaves, as a fraction of its range
 _CHOSEN = "#f08c00"
 _TRACE = dict(color="white", alpha=0.5, linestyle="none", marker="o", markersize=1.6,     # the image shows through
               markeredgewidth=0)
@@ -338,6 +346,7 @@ class ThrScanViewer:
         self.channel = ncol // 2
         self.row = nrow // 2
         self.vmin = 0.0
+        self._clim_home = None       # colour limits from before "Snap to fit", which "Reset range" goes back to
         self.vmax = float(vmax) if vmax is not None else self._default_vmax()
         self.log = False
         self._fit = None
@@ -476,7 +485,7 @@ class ThrScanViewer:
         self._rows = [_Row(self, name) for name in ("Channel", "Module / channel", self.ylabel, "Counts")]
         self.buttons = {"log": _Button(self, "Log scale", lambda: self.set_log(not self.log), hint="L"),
                         "fit": _Button(self, "Fit panels to curves", self.fit_panels, hint="A"),
-                        "reset": _Button(self, "Reset range", self.set_clim, hint="Shift A")}
+                        "reset": _Button(self, "Reset range", self.reset_range, hint="Shift A")}
         self.steppers = {"nofit": _Stepper(self, lambda: self._step_nofit(-1), lambda: self._step_nofit(1)),
                          "module": _Stepper(self, lambda: self._step_module(-1), lambda: self._step_module(1))}
         self.steppers["nofit"].set("No fit", False)
@@ -844,6 +853,7 @@ class ThrScanViewer:
                                            visible=self.show_flex, **_TRACE)
         self._add_button("flex", label, lambda: self.set_show_flex(not self.show_flex), "I",
                          active=self.show_flex)
+        self._add_button("snap", "Snap to fit", self.snap_to_fit, "Shift F")
         self._build_fit_rows()
         self._blit.artists = self._live()
         for a in self._blit.artists:
@@ -884,6 +894,12 @@ class ThrScanViewer:
         self.axc.set_xlim(self.vmin, self.vmax)
         self.axt.set_ylim(self.vmin, self.vmax)
         self.fig.canvas.draw_idle()
+
+    def reset_range(self):
+        """The side panels back to the colour limits; after ``snap_to_fit``
+        the colour limits back to what they were before it, too."""
+        home, self._clim_home = self._clim_home, None
+        self.set_clim(*(home or ()))
 
     def set_log(self, on=True):
         """Counts on a symlog scale (linear below one count) everywhere."""
@@ -934,6 +950,44 @@ class ThrScanViewer:
 
     def _row_of(self, y):
         return int(np.clip(round((y - self.thr[0]) / self.step), 0, self.nrow - 1))
+
+    def snap_to_fit(self):
+        """Zoom the channel panel to the fit of the selected channel: the
+        scan range the fit used and the counts of the fitted curve and of
+        the points in that range, each with a margin of ``SNAP_MARGIN``
+        times its extent. The image shares the scan axis and follows; its
+        colour limits and the step panel get the same range of counts, the
+        colours from zero at the lowest. ``reset_range`` goes back to the
+        colour limits from before.
+        Returns False, and changes nothing, for a channel without a fit."""
+        if self._fit is None or not self._fitted[self.channel]:
+            return False
+        p = self._fit[self.channel]
+        lo, hi = sorted((float(p["lo"]), float(p["hi"])))
+        grid = np.arange(lo, hi + self.step / 8, self.step / 4)
+        inside = (self.thr >= lo) & (self.thr <= hi)
+        counts = np.concatenate([np.asarray(self._fit_model(grid, p), dtype=float).ravel(),
+                                 self.data[inside, self.channel].astype(float)])
+        counts = counts[np.isfinite(counts)]
+        if not len(counts):
+            return False
+        pad = max(SNAP_MARGIN * (hi - lo), self.step / 2)
+        self.ax.set_ylim(max(lo - pad, self._yfull[0]), min(hi + pad, self._yfull[1]))
+        cmin, cmax = float(counts.min()), float(counts.max())
+        if self.log and cmin > 0:                       # the same margin on either side of a log axis
+            factor = (cmax / cmin) ** SNAP_MARGIN * 1.05
+            limits = cmin / factor, cmax * factor
+        else:
+            pad = SNAP_MARGIN * max(cmax - cmin, 1.0)
+            limits = cmin - pad, cmax + pad
+        if self._clim_home is None:
+            self._clim_home = (self.vmin, self.vmax)
+        # the colours and the step panel on the same counts; the margin below zero is for the panels only
+        self.set_clim(max(limits[0], 0.0), limits[1])
+        self.axc.set_xlim(*limits)
+        self.axt.set_ylim(*limits)
+        self.fig.canvas.draw_idle()
+        return True
 
     def _channel_curve(self):
         """Counts vs channel at the selected step, reduced to a min/max
@@ -1162,11 +1216,13 @@ class ThrScanViewer:
         elif key == "a":
             self.fit_panels()
         elif key == "A":
-            self.set_clim()
+            self.reset_range()
         elif key == "l":
             self.set_log(not self.log)
         elif key == "i" and self._fit is not None:
             self.set_show_flex(not self.show_flex)
+        elif key == "F" and self._fit is not None:
+            self.snap_to_fit()
         elif key == "t" and self._chosen is not None:
             self.set_show_chosen(not self.show_chosen)
         elif key == "t" and self._reached is not None:

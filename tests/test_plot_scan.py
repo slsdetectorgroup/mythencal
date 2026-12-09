@@ -314,6 +314,60 @@ def test_channels_without_fit_are_marked_and_stepped_through(data):
     assert sorted(seg[0][0] for seg in v._ticks.get_segments()) == [4, 700, 1289, 2000]
 
 
+def test_snap_to_fit(data):
+    plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
+    key(plain, "F")                      # nothing to snap to without a fit
+    assert "snap" not in plain.buttons and plain.snap_to_fit() is False
+
+    v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
+    params = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])
+    params["flex"], params["lo"], params["hi"] = 1050.0, 1000.0, 1100.0
+    params["flex"][3] = 0
+    v.set_fit(params, lambda th, p: 200.0 + 3.0 * (np.asarray(th) - 1000.0))       # 200 to 500 counts
+    assert list(v.buttons)[-1] == "snap" and v.buttons["snap"].text.get_text() == "Snap to fit"
+    full = v.ax.get_ylim(), v.axc.get_xlim()
+
+    v.select(channel=3, draw=False)      # a channel without a fit: nothing happens
+    press(v, v.buttons["snap"])
+    assert (v.ax.get_ylim(), v.axc.get_xlim()) == full and v.axt.get_ylim() == full[1]
+
+    v.select(channel=5, draw=False)
+    press(v, v.buttons["snap"])
+    # the scan range of the fit with a margin, on the channel panel and (shared) on the image
+    assert v.axc.get_ylim() == v.ax.get_ylim() == pytest.approx((992, 1108))
+    # the counts of the curve and of the points in that range, with a margin
+    inside = (v.thr >= 1000) & (v.thr <= 1100)
+    lo = min(200.0, v.data[inside, 5].min())
+    hi = max(500.0, v.data[inside, 5].max())
+    x0, x1 = v.axc.get_xlim()
+    assert x0 == pytest.approx(lo - 0.08 * (hi - lo)) and x1 == pytest.approx(hi + 0.08 * (hi - lo))
+    assert v.axt.get_ylim() == (x0, x1)                   # the step panel has the same counts
+    # and so have the colours, from zero at the lowest
+    assert v.im.get_clim() == (max(x0, 0.0), x1) == (v.vmin, v.vmax) and v.cbar.mappable is v.im
+    # snapping again, on another channel, keeps the way back to the limits from before the first
+    v.select(channel=6, draw=False)
+    press(v, v.buttons["snap"])
+    press(v, v.buttons["reset"])
+    assert v.im.get_clim() == full[1] == v.axc.get_xlim() == v.axt.get_ylim()
+    key(v, "A")                                           # nothing more to go back to
+    assert v.im.get_clim() == full[1]
+    v.select(channel=5, draw=False)
+    press(v, v.buttons["snap"])
+    x0, x1 = v.axc.get_xlim()
+    assert v.ax.get_xlim() == (-0.5, NCOL - 0.5)          # the channels are not touched
+    assert not v.buttons["snap"].active                   # it acts, it is not a switch
+
+    # the key does the same, on a log scale too; the fit range is kept inside the scan
+    v.set_log(True)
+    params["lo"], params["hi"] = SMIN, 1100.0
+    v.set_fit(params, lambda th, p: 200.0 + 3.0 * np.abs(np.asarray(th) - 1000.0))
+    key(v, "F")
+    assert v.ax.get_ylim()[0] == v._yfull[0] and v.ax.get_ylim()[1] > 1100
+    x0, x1 = v.axc.get_xlim()
+    assert 0 < x0 < v.data[v.thr <= 1100, 5].min() + 1 and x1 > 200 and v.axt.get_ylim() == (x0, x1)
+    assert len([b for b in v._buttons if b is v.buttons["snap"]]) == 1
+
+
 # ------------------------------------------------ side bar, layout
 FIT_DTYPE = [("flex", "f8"), ("noise", "f8"), ("cs", "f8"), ("lo", "f8"), ("hi", "f8")]
 
