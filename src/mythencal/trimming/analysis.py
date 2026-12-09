@@ -92,8 +92,17 @@ def find_target_vtrim(data, smin, smax, counts,chanmask, nSigma=5, return_channe
         return vtrim0, flex
     return vtrim0
 
-TRIMBIT_FIT_WINDOW = 7       # the S-curve fit of the trimbit scan takes this many scan points on either side
-TRIMBIT_LINE_WINDOW = 4      # the same for the straight line of a channel without S-curve
+# The fit of the trimbit scan takes the scan points within this many trimbits on
+# either side of the crossing, whatever the step of the scan, but not fewer
+# than the minimum number of points, see _window_points. With a coarse step
+# the minimum decides: 3 points on either side for the S-curve fit, and 1 for
+# the straight line through the counts, which bend.
+TRIMBIT_FIT_WINDOW = 7       # S-curve fit (trimbits)
+TRIMBIT_FIT_MIN_POINTS = 3
+TRIMBIT_LINE_WINDOW = 4      # straight line of a channel without S-curve (trimbits)
+TRIMBIT_LINE_MIN_POINTS = 1
+TRIMBIT_MEAN_WINDOW = 2      # the running mean that finds the crossing: points within this many trimbits
+TRIMBIT_FIT_NPOINTS = 2      # the S-curve fit needs this many points on the edge (a scan in steps of 8 has no more)
 TRIMBIT_FIT_EDGE = (0.03, 0.97)   # points of the scan this far up the edge are used by the S-curve fit
 TRIMBIT_FIT_GRID = np.linspace(-4, 4, 161)   # the S-curve is inverted on this grid, in units of its noise
 
@@ -129,9 +138,10 @@ def find_trimbits(data, counts, smin=0, smax=63, fit=None, return_fit=False):
 
     With ``fit``, the S-curve records of the channels from the threshold scan
     of step 1, the scan is fitted around that crossing, see
-    ``_fit_trimbits``: the choice is then made from 15 scan points in place
-    of one, which matters with few counts, and it is the trimbit nearest to
-    the target, not the first one above a cut below it.
+    ``_fit_trimbits``: the choice is then made from the scan points within
+    7 trimbits of the crossing (15 of a scan of every trimbit) in place of
+    one, which matters with few counts, and it is the trimbit nearest to the
+    target, not the first one above a cut below it.
 
     A scan need not hold every trimbit (0 to 62 in steps of 2, say). The
     trimbits of the range 0..63 that lie up to one scan step beyond its ends
@@ -185,15 +195,16 @@ def trimbit_fit_counts(trimbits, rec, scurve):
     return fsc.evaluate(scurve["flex"] + line, scurve) if rec["method"] == FIT_SCURVE else line
 
 
-def _coarse_crossing(y, target):
+def _coarse_crossing(y, target, half=2):
     """Scan point nearest to where the counts ``y`` (nsteps, nchan), which
-    rise along the scan, cross ``target``: on a running mean over five points
-    made monotone. The last point if they never do. Also returned: whether
-    the counts reach the target at all, and whether they are above it from
-    the first point on."""
+    rise along the scan, cross ``target``: on a running mean over ``half``
+    points on either side, made monotone. The last point if they never do.
+    Also returned: whether the counts reach the target at all, and whether
+    they are above it from the first point on."""
     n = y.shape[0]
-    pad = np.pad(y, ((2, 2), (0, 0)), mode="edge")
-    smooth = np.maximum.accumulate(sum(pad[k:k + n] for k in range(5)) / 5, axis=0)
+    pad = np.pad(y, ((half, half), (0, 0)), mode="edge")
+    width = 2 * half + 1
+    smooth = np.maximum.accumulate(sum(pad[k:k + n] for k in range(width)) / width, axis=0)
     above = smooth >= target[None, :]
     i = np.clip(np.where(above.any(axis=0), above.argmax(axis=0), n - 1), 1, n - 1)
     j = np.arange(y.shape[1])
@@ -202,11 +213,19 @@ def _coarse_crossing(y, target):
     return np.clip(np.round(i - 1 + frac).astype(int), 0, n - 1), above.any(axis=0), above[0]
 
 
-def _line_crossing(x, v, weight, level):
+def _window_points(window, step, minimum):
+    """Scan points on either side of the crossing that a fit over ``window``
+    trimbits takes from a scan in steps of ``step`` trimbits: those within
+    the window, but not fewer than ``minimum``."""
+    return max(int(np.ceil(window / abs(step) - 1e-9)), minimum)
+
+
+def _line_crossing(x, v, weight, level, npoints=3):
     """Weighted straight line through (x, v): where it is at ``level``, its
-    slope and its value at x = 0; None without a slope."""
+    slope and its value at x = 0; None without a slope or with fewer than
+    ``npoints`` points."""
     sw = weight.sum()
-    if len(x) < 3 or sw <= 0:
+    if len(x) < npoints or sw <= 0:
         return None
     xm, vm = (weight * x).sum() / sw, (weight * v).sum() / sw
     sxx = (weight * (x - xm) ** 2).sum()
@@ -225,16 +244,22 @@ def _fit_trimbits(y, target, trims, fit):
     into the threshold at which the channel would count them. That equivalent
     threshold is close to a straight line in the trimbit, where the counts
     themselves bend, so a line can be fitted over ``TRIMBIT_FIT_WINDOW``
-    points on either side of the crossing. Only points on the edge of the
+    trimbits on either side of the crossing. Only points on the edge of the
     S-curve are used (``TRIMBIT_FIT_EDGE``), weighted with their Poisson
     error. The trimbit is where the line is at the threshold of the target
     counts, rounded.
 
     A channel without S-curve (masked, or its fit failed) gets a straight
-    line through the counts over ``TRIMBIT_LINE_WINDOW`` points on either
+    line through the counts over ``TRIMBIT_LINE_WINDOW`` trimbits on either
     side. A channel whose fit has no slope, or too few points on the edge,
     is put at the crossing of the running mean; one that never reaches its
     target at the end of the scan, one above it from the start at the start.
+
+    The windows are widths in trimbits, so that a scan with a coarser step
+    is fitted over the same part of the curve with fewer points, down to a
+    minimum number of points (``_window_points``). The running mean that
+    finds the crossing follows the step in the same way: five points of a
+    scan of every trimbit, three in steps of 2 to 4, none beyond.
 
     The scan may stop short of the range 0..63 of the trimbits, or step over
     its end (0 to 62 in steps of 2). At an end of the scan the line is
@@ -246,17 +271,19 @@ def _fit_trimbits(y, target, trims, fit):
     steps = np.arange(n, dtype=float)
     trims = trims.astype(float)
     per_step = (trims[-1] - trims[0]) / (n - 1)               # trimbits per scan point, negative for the other sign
-    coarse, reached, above = _coarse_crossing(y, target)
+    coarse, reached, above = _coarse_crossing(y, target, int(TRIMBIT_MEAN_WINDOW / abs(per_step) + 0.5))
     # how far beyond the first and the last scan point a trimbit can be chosen, in scan points
     first_tb, last_tb = (0.0, 63.0) if per_step > 0 else (63.0, 0.0)
     before = min(max((trims[0] - first_tb) / per_step, 0.0), 1.0)
     after = min(max((last_tb - trims[-1]) / per_step, 0.0), 1.0)
     found = np.where(~reached, n - 1 + after, np.where(above, -before, coarse.astype(float)))
     records = no_trimbit_fit(nch)
+    w_scurve = _window_points(TRIMBIT_FIT_WINDOW, per_step, TRIMBIT_FIT_MIN_POINTS)
+    w_line = _window_points(TRIMBIT_LINE_WINDOW, per_step, TRIMBIT_LINE_MIN_POINTS)
     for ich in range(nch):
         rec = fit[ich]
         scurve = rec["flex"] > 0 and rec["noise"] > 0 and rec["ampl"] > 0
-        w = TRIMBIT_FIT_WINDOW if scurve else TRIMBIT_LINE_WINDOW
+        w = w_scurve if scurve else w_line
         lo, hi = max(coarse[ich] - w, 0), min(coarse[ich] + w, n - 1)
         x, v = steps[lo:hi + 1], y[lo:hi + 1, ich]
         if scurve:
@@ -270,7 +297,7 @@ def _fit_trimbits(y, target, trims, fit):
             slope = np.abs(np.interp(thr, grid, np.gradient(model, grid)))
             x = x[use]
             line = _line_crossing(x, thr, slope ** 2 / np.maximum(v[use], 1.0),
-                                  np.interp(target[ich], model[order], grid[order]))
+                                  np.interp(target[ich], model[order], grid[order]), TRIMBIT_FIT_NPOINTS)
         else:
             line = _line_crossing(x, v, 1 / np.maximum(v, 1.0), target[ich])
         if line is not None:

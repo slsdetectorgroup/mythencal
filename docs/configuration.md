@@ -146,8 +146,20 @@ trimbit_step = 4
 ```
 
 Whatever the step, every trimbit from 0 to 63 can be chosen. The fit of the
-scan takes 7 scan points on either side of the target; with a coarser step
-it covers more trimbits. Trimbits between the scan points are chosen as
+scan takes the scan points within 7 trimbits on either side of the target,
+and at least 3 points on either side when the step is coarse:
+
+| `trimbit_step` | Points on either side | Trimbits on either side |
+|---|---|---|
+| `1` | 7 | 7 |
+| `2` | 4 | 8 |
+| `3` | 3 | 9 |
+| `4` | 3 | 12 |
+| `8` | 3 | 24 |
+
+Of these only the points on the edge of the S-curve are used. A channel
+without S-curve is fitted with a straight line through its counts, within 4
+trimbits and at least 1 point on either side. Trimbits between the scan points are chosen as
 well, and so are those beyond the ends of the scan: after a scan from 1 to
 61 a channel can still get 0 or 63. With [`fit_trimbits`](#fit_trimbits) switched off
 only the scanned trimbits are chosen.

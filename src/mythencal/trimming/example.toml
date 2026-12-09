@@ -23,8 +23,9 @@ vicin = 1500
 # trimbit scan, which covers 0 to 63 (1, 5, ... 61 in steps of 4), and the
 # step of the verify scan, which has the range of the threshold scan. Fewer steps with a longer
 # exposure save the overhead of the steps. Whatever the step of the trimbit
-# scan, every trimbit from 0 to 63 can be chosen: its fit takes 7 scan points
-# on either side of the target and gives the trimbits between them too.
+# scan, every trimbit from 0 to 63 can be chosen: its fit takes the scan
+# points within 7 trimbits of the target (at least 3 on either side) and gives
+# the trimbits between them too.
 # vtrim_scan = [0, 2800, 20]
 # trimbit_step = 4         # 1 to 8; left out, every trimbit is scanned
 # verify_step = 10         # DAC; left out, the step of the threshold scan
