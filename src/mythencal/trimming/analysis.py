@@ -133,6 +133,12 @@ def find_trimbits(data, counts, smin=0, smax=63, fit=None, return_fit=False):
     of one, which matters with few counts, and it is the trimbit nearest to
     the target, not the first one above a cut below it.
 
+    A scan need not hold every trimbit (0 to 62 in steps of 2, say). The
+    trimbits of the range 0..63 that lie up to one scan step beyond its ends
+    can be chosen all the same: the fit is followed that far, and a channel
+    that never reaches its target gets the last of them (63 after a scan to
+    62), one above it from the start the first.
+
     With ``return_fit`` the TRIMBIT_FIT_DTYPE records of the channels are
     returned too; without ``fit`` no channel has one."""
     if data.shape[0] <= 1:
@@ -156,7 +162,12 @@ def find_trimbits(data, counts, smin=0, smax=63, fit=None, return_fit=False):
     above_next = np.vstack([above[1:], np.ones((1, above.shape[1]), dtype=bool)])
     ok = (above & above_next)[inds]
     first = np.where(ok.any(axis=0), ok.argmax(axis=0), len(inds) - 1)
-    tb = np.clip(trims[inds][first].astype(np.int32), 0, 63)
+    tb = trims[inds][first]
+    # a channel that never gets there: the end of the range, if the scan stops within a step of it
+    end = 63.0 if fsc.sign else 0.0
+    if abs(end - trims[inds][-1]) <= abs(sstep):
+        tb = np.where(ok.any(axis=0), tb, end)
+    tb = np.clip(tb.astype(np.int32), 0, 63)
     return (tb, no_trimbit_fit(data.shape[1])) if return_fit else tb
 
 
@@ -177,7 +188,9 @@ def trimbit_fit_counts(trimbits, rec, scurve):
 def _coarse_crossing(y, target):
     """Scan point nearest to where the counts ``y`` (nsteps, nchan), which
     rise along the scan, cross ``target``: on a running mean over five points
-    made monotone. The last point if they never do."""
+    made monotone. The last point if they never do. Also returned: whether
+    the counts reach the target at all, and whether they are above it from
+    the first point on."""
     n = y.shape[0]
     pad = np.pad(y, ((2, 2), (0, 0)), mode="edge")
     smooth = np.maximum.accumulate(sum(pad[k:k + n] for k in range(5)) / 5, axis=0)
@@ -186,7 +199,7 @@ def _coarse_crossing(y, target):
     j = np.arange(y.shape[1])
     lo, hi = smooth[i - 1, j], smooth[i, j]
     frac = np.clip((target - lo) / np.maximum(hi - lo, 1e-9), 0, 1)
-    return np.clip(np.round(i - 1 + frac).astype(int), 0, n - 1)
+    return np.clip(np.round(i - 1 + frac).astype(int), 0, n - 1), above.any(axis=0), above[0]
 
 
 def _line_crossing(x, v, weight, level):
@@ -221,15 +234,24 @@ def _fit_trimbits(y, target, trims, fit):
     line through the counts over ``TRIMBIT_LINE_WINDOW`` points on either
     side. A channel whose fit has no slope, or too few points on the edge,
     is put at the crossing of the running mean; one that never reaches its
-    target at the end of the scan.
+    target at the end of the scan, one above it from the start at the start.
+
+    The scan may stop short of the range 0..63 of the trimbits, or step over
+    its end (0 to 62 in steps of 2). At an end of the scan the line is
+    followed up to one scan step further, as far as the range goes, and the
+    channels put at that end of the scan are put there.
 
     Returns the trimbits and the TRIMBIT_FIT_DTYPE records of the fits."""
     n, nch = y.shape
     steps = np.arange(n, dtype=float)
     trims = trims.astype(float)
     per_step = (trims[-1] - trims[0]) / (n - 1)               # trimbits per scan point, negative for the other sign
-    coarse = _coarse_crossing(y, target)
-    found = coarse.astype(float)
+    coarse, reached, above = _coarse_crossing(y, target)
+    # how far beyond the first and the last scan point a trimbit can be chosen, in scan points
+    first_tb, last_tb = (0.0, 63.0) if per_step > 0 else (63.0, 0.0)
+    before = min(max((trims[0] - first_tb) / per_step, 0.0), 1.0)
+    after = min(max((last_tb - trims[-1]) / per_step, 0.0), 1.0)
+    found = np.where(~reached, n - 1 + after, np.where(above, -before, coarse.astype(float)))
     records = no_trimbit_fit(nch)
     for ich in range(nch):
         rec = fit[ich]
@@ -252,12 +274,12 @@ def _fit_trimbits(y, target, trims, fit):
         else:
             line = _line_crossing(x, v, 1 / np.maximum(v, 1.0), target[ich])
         if line is not None:
-            found[ich] = min(max(line[0], lo), hi)
+            found[ich] = min(max(line[0], lo - before if lo == 0 else lo), hi + after if hi == n - 1 else hi)
             # the line in trimbits: scan point k is trimbit trims[0] + k * per_step
             ends = sorted((trims[int(x[0])], trims[int(x[-1])]))
-            records[ich] = (np.interp(found[ich], steps, trims), line[1] / per_step,
+            records[ich] = (trims[0] + found[ich] * per_step, line[1] / per_step,
                             line[2] - line[1] * trims[0] / per_step, FIT_SCURVE if scurve else FIT_LINE, *ends)
-    tb = np.interp(found, steps, trims)                      # scan point, with its fraction, to trimbit
+    tb = trims[0] + found * per_step                         # scan point, with its fraction, to trimbit
     return np.clip(np.round(tb), 0, 63).astype(np.int32), records
 
 

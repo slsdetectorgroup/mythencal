@@ -199,3 +199,33 @@ def test_fitted_trimbits_of_channels_without_a_fit_or_a_crossing():
     assert (np.abs(tb[:20] - true[:20]) <= 1.5).all() and abs((tb[:20] - true[:20]).mean()) < 0.5
     assert tb[20] == 63 and tb[21] == 0 and 0 <= tb[22] <= 63
     np.testing.assert_array_equal(tb[23:], trimming.find_trimbits(data[:, 23:], counts[23:], 0, 63, fit=rec[23:]))
+
+
+@pytest.mark.parametrize("sign", [True, False])
+@pytest.mark.parametrize("start", [0, 1])
+def test_trimbits_beyond_the_ends_of_a_coarse_scan(sign, start):
+    """A scan of every second trimbit stops one short of an end of the range
+    0..63: the trimbit there can be chosen all the same."""
+    data, counts, rec, true = trimbit_scan(sign, ampl=12000.0)
+    # channels on target just beyond either end of the range, and at the two ends
+    for ich, where in enumerate((62.9, 63.4, 0.1, -0.4, 61.2, 1.8)):
+        data[:, ich] = fsc.evaluate(rec["flex"][ich] - 2.5 * (np.arange(64) - where), rec[ich])
+        true[ich] = where
+    data[:, 6] = 0                                       # never reaches its target
+    data[:, 7] = 3 * counts[7]                           # above it from the start
+    never, always = (63, 0) if sign else (0, 63)         # the scan is walked from 63 down for the other sign
+    full = trimming.find_trimbits(data, counts, 0, 63, fit=rec)
+    scan = np.arange(start, 64, 2)
+    coarse = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1], fit=rec)
+    assert coarse.min() == 0 and coarse.max() == 63
+    np.testing.assert_array_equal(coarse[:8], [63, 63, 0, 0, 61, 2, never, always])
+    np.testing.assert_array_equal(coarse[:8], full[:8])
+    assert (np.abs(coarse - full) <= 1).all() and (coarse == full).mean() > 0.8
+    # without the fit only the scanned trimbits can be chosen, but for the channels that never get there
+    first = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1])
+    assert first[6] == never and first[7] == (scan[0] if sign else scan[-1])
+    assert np.isin(first[first != never], scan).all()
+    # a scan that stops further from the end of the range is not followed more than a step
+    short = np.arange(0, 41, 2)
+    tb = trimming.find_trimbits(data[short], counts, 0, 40, fit=rec)
+    assert tb.min() >= 0 and tb.max() <= 42 and (tb[6], tb[7]) == ((42, 0) if sign else (0, 42))

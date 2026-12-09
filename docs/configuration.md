@@ -128,7 +128,9 @@ The trimbit scan of step 3. Default `[0, 63, 1]`. It has to stay within 0 to
 `[1, 63, 2]`.
 
 The fit of the scan takes 7 scan points on either side of the target,
-whatever the step; with a coarser step it covers more trimbits.
+whatever the step; with a coarser step it covers more trimbits. Trimbits
+between the scan points are chosen as well, and so are those up to one step
+beyond the ends of the scan: after `[0, 62, 2]` a channel can still get 63.
 
 ### `verify_step`
 
