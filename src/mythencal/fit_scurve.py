@@ -70,6 +70,8 @@ MIN_AMPL0 = 100.0        # smallest expected plateau accepted by init_params
 # automatic noise cut, see auto_fit_range
 EDGE_MIN_GAIN = 1.5            # the counts of the median curve grow at least this much across the edge
 EDGE_VALLEY = 0.75             # the slope falls below this fraction of its peak between the edge and the noise
+NOISE_GAIN = 4.0               # into the noise peak the counts grow by more than this ...
+NOISE_GAIN_RANGE = 30.0        # ... within this many DAC; up an edge they grow less
 EDGE_NSIGMA = 3.5              # the plateau window starts this many edge widths below the edge
 PLATEAU_WINDOW = 30.0          # width of the plateau window (DAC)
 NOISE_ONSET_GUARD = 30.0       # the window stays this far from the noise onset of the median curve (DAC)
@@ -170,6 +172,20 @@ def fit_range(thresholds, data, cmax):
     return valid
 
 
+def _grows_like_noise(xs, counts, first, last):
+    """Whether the ``counts`` of the median curve grow between the scan
+    points ``first`` and ``last`` as they do into the noise peak: by more
+    than ``NOISE_GAIN`` within ``NOISE_GAIN_RANGE`` DAC. The noise doubles
+    every 10 DAC or so, a factor 5 to 12 over that range in the scans seen;
+    up an S-curve edge that stands on the plateau of another the counts do
+    not reach a factor 3."""
+    for a in range(first, last):
+        b = min(int(np.searchsorted(-xs, -(xs[a] - NOISE_GAIN_RANGE), side="right")) - 1, last)
+        if counts[a + 1:b + 1].size and counts[a + 1:b + 1].max() > NOISE_GAIN * max(counts[a], 1.0):
+            return True
+    return False
+
+
 def _median_curve(xs, ys):
     """Edge and plateau window of a scan from the median over its channels.
 
@@ -187,11 +203,15 @@ def _median_curve(xs, ys):
     bursts, and it has to rise above the scatter of the baseline points,
     which covers bursts too frequent for the running median.
 
-    The edge ends where the slope of the curve has halved. With the edge
+    An edge ends where the slope of the curve has halved. With the edge
     close to the noise it never does: the plateau is short and steep. There
     the edge is the slope peak that the slope fell away from (below
-    ``EDGE_VALLEY`` times the peak) before the noise took it above the peak
-    again."""
+    ``EDGE_VALLEY`` times the peak) before it rose above the peak again.
+
+    The curve may hold more than one edge: a step in front of the S-curve
+    (another line of the spectrum at a higher energy), and behind it the
+    noise peak if the scan goes that far. The last edge is taken that is
+    not the noise peak, see ``_grows_like_noise``."""
     n = len(xs)
     if n < 12:
         return None
@@ -217,23 +237,33 @@ def _median_curve(xs, ys):
             start -= 1
         return sm[end] >= EDGE_MIN_GAIN * max(sm[start], 1.0)
 
-    # follow the slope up the edge until it has dropped to half its maximum
-    top, ipk, drop = 0.0, 0, None
+    # Follow the slope along the scan and collect the edges: slope peaks
+    # that the slope falls away from again.
+    edges = []                                          # (slope peak, its slope, end of the edge)
+    top, ipk, found = 0.0, 0, False
     for i in range(len(rise)):
         if rise[i] > top:
-            # The slope is back above that of a peak it had fallen away from:
-            # the noise, behind an edge whose plateau is too steep and too
-            # short for the slope to halve (an edge close to the noise).
-            behind = rise[ipk + 1:i]
-            low = behind < EDGE_VALLEY * top
-            if (low[:-1] & low[1:]).any() and is_edge(ipk + 1 + int(np.argmin(behind))):
-                drop = ipk + 1 + int(np.argmin(behind))
-                break
-            top, ipk = rise[i], i
-        if (i > ipk + 1 and i + 1 < len(rise) and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
+            if not found:
+                # The slope is back above that of a peak it had fallen away
+                # from without halving: an edge with a steep and short
+                # plateau, as when it is close to the noise.
+                behind = rise[ipk + 1:i]
+                low = behind < EDGE_VALLEY * top
+                if (low[:-1] & low[1:]).any() and is_edge(ipk + 1 + int(np.argmin(behind))):
+                    edges.append((ipk, top, ipk + 1 + int(np.argmin(behind))))
+            top, ipk, found = rise[i], i, False
+        if (not found and i > ipk + 1 and i + 1 < len(rise) and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
                 and is_edge(i)):
-            drop = i
+            edges.append((ipk, top, i))                 # the slope has dropped to half its maximum
+            found = True
+    # The spectrum may have a step in front of the edge (another line at a
+    # higher energy): of several edges the last one is taken, unless it is
+    # the noise peak, into which the counts grow much faster than up an edge.
+    drop = None
+    for e in edges:
+        if drop is not None and _grows_like_noise(xs, clean, drop, e[2]):
             break
+        ipk, top, drop = e
     if drop is None:                                    # the scan ends on the edge
         ipk = int(np.argmax(rise))
         top, drop = rise[ipk], len(rise) - 1

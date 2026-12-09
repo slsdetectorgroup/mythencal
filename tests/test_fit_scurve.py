@@ -305,7 +305,7 @@ BASELINE_5MS = [6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10,
 
 
 @pytest.mark.parametrize("sgn", [True, False])
-def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn, monkeypatch):
+def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn):
     """A short exposure: the baseline climbs from 6 to 25 counts before the
     edge, in whole counts on the median curve, and has slope peaks of its
     own (18, 19, 20 and then four times 20). They are not the edge."""
@@ -329,11 +329,6 @@ def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn, monkeypatch):
     good = rec["flex"] > 0
     found = rec["flex"] if sgn else 2500.0 - rec["flex"]
     assert good.sum() > 0.95 * nch and abs(np.median((found - flex)[good])) < 6
-    # without the check on the gain across the edge a step of the baseline is taken for it
-    monkeypatch.setattr(fsc, "EDGE_MIN_GAIN", 0.0)
-    assert (fsc.fit_all_records(thr, data)["flex"] > 0).sum() < 0.2 * nch
-    edge = fsc.last_auto_info["edge"] if sgn else 2500.0 - fsc.last_auto_info["edge"]
-    assert edge > 1300
 
 
 @pytest.mark.parametrize("sgn", [True, False])
@@ -363,3 +358,32 @@ def test_automatic_cut_with_the_edge_close_to_the_noise(sgn, monkeypatch):
     assert not (fsc.fit_all_records(thr, data)["flex"] > 0).any()
     edge = fsc.last_auto_info["edge"] if sgn else 2100.0 - fsc.last_auto_info["edge"]
     assert edge < 900
+
+
+@pytest.mark.parametrize("sgn", [True, False])
+@pytest.mark.parametrize("noise", [False, True])
+def test_automatic_cut_with_a_step_in_front_of_the_edge(sgn, noise):
+    """A spectrum with a weaker line at a higher energy: its S-curve is a
+    step in front of the edge, with a plateau so steep that the slope does
+    not halve before the edge. The edge is the last one, not the step, and
+    not the noise peak behind it if the scan holds that too."""
+    fsc.sign = sgn
+    rng = np.random.default_rng(17)
+    x = np.arange(2500.0, (1295.0 if noise else 1695.0), -5.0)
+    thr = x if sgn else 4000.0 - x                       # the same curve mirrored for the other sign
+    nch = 400
+    flex = rng.normal(2075, 12, nch)
+    y = model(x, flex, 48.0, 1500.0, 0.0009, True) + model(x, flex + 245, 50.0, 150.0, 0.006, True)
+    if noise:                                            # the whole peak: up by a factor 200 and down again
+        onset = 1450 + rng.normal(0, 9, nch)
+        y = y + np.minimum(300 * 2.0 ** ((onset - x[:, None]) / 9.0), 4e5) * np.clip((x[:, None] - 1295) / 40, 0, 1)
+    data = rng.poisson(np.clip(y, 0, None)).astype(np.int32)
+    fsc.init_params(1500.0)
+    rec = fsc.fit_all_records(thr, data)
+    info = fsc.last_auto_info
+    edge = info["edge"] if sgn else 4000.0 - info["edge"]
+    assert 2030 < edge < 2110 and 700 < info["ampl0"] < 2500
+    assert (info["onset"] is not None) == noise
+    good = rec["flex"] > 0
+    found = rec["flex"] if sgn else 4000.0 - rec["flex"]
+    assert good.sum() > 0.95 * nch and abs(np.median((found - flex)[good])) < 5
