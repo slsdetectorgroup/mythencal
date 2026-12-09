@@ -193,7 +193,7 @@ def test_automatic_cut_needs_no_expected_plateau(thr, sgn):
     assert np.percentile(gap, 5) > 5
     info = fsc.last_auto_info
     # true value 5; the uneven illumination makes the median curve read it a little long
-    assert 4 < info["doubling"] < 9 and info["margin"] == pytest.approx(6 * info["doubling"])
+    assert 4 < info["doubling"] < 9 and info["margin"] == pytest.approx(fsc.NOISE_MARGIN_DOUBLINGS * info["doubling"])
     assert info["window"][0] < info["window"][1]
 
 
@@ -334,3 +334,32 @@ def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn, monkeypatch):
     assert (fsc.fit_all_records(thr, data)["flex"] > 0).sum() < 0.2 * nch
     edge = fsc.last_auto_info["edge"] if sgn else 2500.0 - fsc.last_auto_info["edge"]
     assert edge > 1300
+
+
+@pytest.mark.parametrize("sgn", [True, False])
+def test_automatic_cut_with_the_edge_close_to_the_noise(sgn, monkeypatch):
+    """A low energy in steps of 15 DAC: between the edge and the noise the
+    counts keep rising at more than half the slope of the edge, so the slope
+    never halves. The noise that follows must not be taken for the edge."""
+    fsc.sign = sgn
+    rng = np.random.default_rng(13)
+    x = np.arange(1300.0, 775.0, -15.0)
+    thr = x if sgn else 2100.0 - x                       # the same curve mirrored for the other sign
+    nch = 400
+    flex = rng.normal(1055, 21, nch)
+    y = model(x, flex, 35.0, 1000.0, 0.008, True) + 850 - 0.6 * x[:, None]
+    onset = 885 + rng.normal(0, 9, nch)
+    data = rng.poisson(y + np.minimum(300 * 2.0 ** ((onset - x[:, None]) / 9.0), 5e5)).astype(np.int32)
+    fsc.init_params(1500.0)
+    rec = fsc.fit_all_records(thr, data)
+    info = fsc.last_auto_info
+    edge = info["edge"] if sgn else 2100.0 - info["edge"]
+    assert 1000 < edge < 1080 and 500 < info["ampl0"] < 2000 and info["onset"] is not None
+    good = rec["flex"] > 0
+    found = rec["flex"] if sgn else 2100.0 - rec["flex"]
+    assert good.sum() > 0.95 * nch and abs(np.median((found - flex)[good])) < 3
+    # without the check on the slope behind the peak the noise is taken for the edge
+    monkeypatch.setattr(fsc, "EDGE_VALLEY", 0.0)
+    assert not (fsc.fit_all_records(thr, data)["flex"] > 0).any()
+    edge = fsc.last_auto_info["edge"] if sgn else 2100.0 - fsc.last_auto_info["edge"]
+    assert edge < 900

@@ -69,6 +69,7 @@ MIN_AMPL0 = 100.0        # smallest expected plateau accepted by init_params
 
 # automatic noise cut, see auto_fit_range
 EDGE_MIN_GAIN = 1.5            # the counts of the median curve grow at least this much across the edge
+EDGE_VALLEY = 0.75             # the slope falls below this fraction of its peak between the edge and the noise
 EDGE_NSIGMA = 3.5              # the plateau window starts this many edge widths below the edge
 PLATEAU_WINDOW = 30.0          # width of the plateau window (DAC)
 NOISE_ONSET_GUARD = 30.0       # the window stays this far from the noise onset of the median curve (DAC)
@@ -184,7 +185,13 @@ def _median_curve(xs, ys):
     some modules) must not be taken for the edge. The edge is therefore
     searched on a running median of the median curve, which removes single
     bursts, and it has to rise above the scatter of the baseline points,
-    which covers bursts too frequent for the running median."""
+    which covers bursts too frequent for the running median.
+
+    The edge ends where the slope of the curve has halved. With the edge
+    close to the noise it never does: the plateau is short and steep. There
+    the edge is the slope peak that the slope fell away from (below
+    ``EDGE_VALLEY`` times the peak) before the noise took it above the peak
+    again."""
     n = len(xs)
     if n < 12:
         return None
@@ -198,22 +205,33 @@ def _median_curve(xs, ys):
     # smallest level that counts as the edge: above the Poisson noise of the
     # baseline and above what its points scatter by
     level = base + 3 * np.sqrt(base + 1) + 2 * (float(med[:nbase].max()) - base)
+    def is_edge(end):
+        # The baseline is not flat: it rises slowly towards the edge, and
+        # with few counts the median curve does so in whole counts, which
+        # looks like a slope peak that drops again. Across an edge the
+        # counts multiply, across such a step they hardly change.
+        if sm[ipk] <= level:
+            return False
+        start = ipk
+        while start > 0 and rise[start - 1] > 0.5 * top:
+            start -= 1
+        return sm[end] >= EDGE_MIN_GAIN * max(sm[start], 1.0)
+
     # follow the slope up the edge until it has dropped to half its maximum
     top, ipk, drop = 0.0, 0, None
-    for i in range(len(rise) - 1):
+    for i in range(len(rise)):
         if rise[i] > top:
+            # The slope is back above that of a peak it had fallen away from:
+            # the noise, behind an edge whose plateau is too steep and too
+            # short for the slope to halve (an edge close to the noise).
+            behind = rise[ipk + 1:i]
+            low = behind < EDGE_VALLEY * top
+            if (low[:-1] & low[1:]).any() and is_edge(ipk + 1 + int(np.argmin(behind))):
+                drop = ipk + 1 + int(np.argmin(behind))
+                break
             top, ipk = rise[i], i
-        if (i > ipk + 1 and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
-                and sm[ipk] > level):
-            # The baseline is not flat: it rises slowly towards the edge, and
-            # with few counts the median curve does so in whole counts, which
-            # looks like a slope peak that drops again. Across an edge the
-            # counts multiply, across such a step they hardly change.
-            start = ipk
-            while start > 0 and rise[start - 1] > 0.5 * top:
-                start -= 1
-            if sm[i] < EDGE_MIN_GAIN * max(sm[start], 1.0):
-                continue
+        if (i > ipk + 1 and i + 1 < len(rise) and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
+                and is_edge(i)):
             drop = i
             break
     if drop is None:                                    # the scan ends on the edge
@@ -225,7 +243,7 @@ def _median_curve(xs, ys):
     while lo > 0 and rise[lo] > 0.5 * top:
         lo -= 1
     hi = ipk
-    while hi < len(rise) - 1 and rise[hi] > 0.5 * top:
+    while hi < drop and rise[hi] > 0.5 * top:              # not into the noise behind the edge
         hi += 1
     sigma = max((hi - lo) * step / 2.355, 2 * step)     # width of the slope peak
     edge = xs[ipk] - step / 2
