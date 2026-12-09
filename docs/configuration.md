@@ -28,7 +28,7 @@ Top-level keys:
 | [`highvoltage`](#highvoltage) | integer | `200` | Bias voltage in V |
 | [`vicin`](#vicin) | integer | `1500` | The `vicin` DAC |
 | [`vtrim_scan`](#vtrim_scan) | 3 integers | `[0, 2800, 20]` | Start, stop and step of the vtrim scan |
-| [`trimbit_scan`](#trimbit_scan) | 3 integers | `[0, 63, 1]` | Start, stop and step of the trimbit scan |
+| [`trimbit_step`](#trimbit_step) | integer | `1` | Step of the trimbit scan, which covers the trimbits 0 to 63 |
 | [`verify_step`](#verify_step) | integer | step of `threshold_scan` | Step of the verify scan in DAC |
 | [`nsigma`](#nsigma) | number | `3` | Target threshold: median + `nsigma` rms |
 | [`nsigma_vtrim`](#nsigma_vtrim) | number | `3` | Vtrim: median - `nsigma_vtrim` rms |
@@ -114,7 +114,8 @@ Value of the `vicin` DAC. Default `1500`.
 A scan is given as `[start, stop, step]` in whole numbers, the stop
 included. The sign of the step has to match the direction from start to
 stop. The range of the threshold scan belongs to the gain mode, see
-[`threshold_scan`](#threshold_scan).
+[`threshold_scan`](#threshold_scan). The trimbit scan always covers the
+trimbits from 0 to 63 and has its step only.
 
 ### `vtrim_scan`
 
@@ -122,16 +123,38 @@ The vtrim scan of step 2, taken with trimbits 63 at the target threshold.
 Default `[0, 2800, 20]`. It has to stay within 0 to 2800 and end on its
 stop.
 
-### `trimbit_scan`
+### `trimbit_step`
 
-The trimbit scan of step 3. Default `[0, 63, 1]`. It has to stay within 0 to
-63 and end on its stop, so every second trimbit is `[0, 62, 2]` or
-`[1, 63, 2]`.
+Step of the trimbit scan of step 3, a whole number from 1 to 8. Default `1`.
+The scan covers the trimbits 0 to 63 in steps of this. A step that does not
+end on 63 leaves a few trimbits over, and the scan is centred in the range
+so that they are shared between its two ends:
 
-The fit of the scan takes 7 scan points on either side of the target,
-whatever the step; with a coarser step it covers more trimbits. Trimbits
-between the scan points are chosen as well, and so are those up to one step
-beyond the ends of the scan: after `[0, 62, 2]` a channel can still get 63.
+| `trimbit_step` | Scanned trimbits | Points |
+|---|---|---|
+| `1` | 0, 1, ... 63 | 64 |
+| `2` | 0, 2, ... 62 | 32 |
+| `3` | 0, 3, ... 63 | 22 |
+| `4` | 1, 5, ... 61 | 16 |
+| `5` | 1, 6, ... 61 | 13 |
+| `6` | 1, 7, ... 61 | 11 |
+| `7` | 0, 7, ... 63 | 10 |
+| `8` | 3, 11, ... 59 | 8 |
+
+```toml
+trimbit_step = 4
+```
+
+Whatever the step, every trimbit from 0 to 63 can be chosen. The fit of the
+scan takes 7 scan points on either side of the target; with a coarser step
+it covers more trimbits. Trimbits between the scan points are chosen as
+well, and so are those beyond the ends of the scan: after a scan from 1 to
+61 a channel can still get 0 or 63. With [`fit_trimbits`](#fit_trimbits) switched off
+only the scanned trimbits are chosen.
+
+A coarser scan with the same exposure per step saves time: the trimbits
+depend on the exposure summed over the points around the target more than on
+their number.
 
 ### `verify_step`
 
@@ -301,7 +324,7 @@ What the scans were recorded with cannot change under a run file:
 - `exptime`, `highvoltage`, `vicin`, `settings` and `threshold_scan` need a
   new run, with `"threshold"` among the steps.
 - `exptime_vtrim`, `exptime_trimbits`, `exptime_verify`, `vtrim_scan`,
-  `trimbit_scan` and `verify_step` can change when the step they belong to
+  `trimbit_step` and `verify_step` can change when the step they belong to
   is run again.
 - The [analysis](#analysis) keys and `[chanmask]` can always change. A fixed
   [`vtrim`](#vtrim) takes effect when the `"vtrim"` step is run again.

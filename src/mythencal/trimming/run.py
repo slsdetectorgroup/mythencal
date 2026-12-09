@@ -64,18 +64,21 @@ SCAN_DATASETS = ("values", "data", "valid")
 # exptime is the exposure of the threshold scan; the other scans have it too
 # unless exptime_<step> is given. The verify scan has the range of the
 # threshold scan, moved by verify_offset, in steps of verify_step (None: the
-# step of the threshold scan).
+# step of the threshold scan). The trimbit scan covers 0 to 63 in steps of
+# trimbit_step, see trimbit_scan.
 DEFAULT_CONFIG = dict(
     name="", findex=0, counter=0,
     gaincaps=0, settings="STANDARD", exptime=0.1, highvoltage=200, vicin=1500, dr=32,
     exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,
-    threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_scan=(0, 63, 1),
+    threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_step=1,
     verify_offset=100, verify_step=None,
     nsigma=3.0, nsigma_vtrim=3.0, vtrim=None, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
     write_raw=False,
 )
 
 
+MAX_TRIMBIT = 63
+MAX_TRIMBIT_STEP = 8         # coarser, the fit of the trimbit scan has too few points around the target
 STEP_EXPTIME = {"vtrim": "exptime_vtrim", "trimbits": "exptime_trimbits", "verify": "exptime_verify"}
 # keys that are not stored when they are None: the value then follows another key
 FOLLOWING = (*STEP_EXPTIME.values(), "verify_step")
@@ -99,6 +102,18 @@ def verify_scan(cfg):
     stop = start + ((stop - start) // step) * step
     off = int(cfg["verify_offset"])
     return start + off, stop + off, step
+
+
+def trimbit_scan(cfg):
+    """(start, stop, step) of the trimbit scan in steps of trimbit_step; the
+    stop is the last value of the scan. Steps that do not end on 63 leave
+    some trimbits over: the scan is centred in the range, with the smaller
+    half of them before its start (1 to 61 in steps of 4, 3 to 59 in steps of
+    8). The trimbits beyond its ends are less than a step away and can be
+    chosen all the same, see analysis.find_trimbits."""
+    step = int(cfg["trimbit_step"])
+    start = (MAX_TRIMBIT % step) // 2
+    return start, start + (MAX_TRIMBIT // step) * step, step
 
 
 def exposure_text(cfg):
@@ -210,6 +225,9 @@ class TrimRun:
         and where the vtrim is chosen from the vtrim scan."""
         with h5py.File(self.path, "r") as f:
             attrs = {k: v for k, v in f["config"].attrs.items() if k in DEFAULT_CONFIG}
+            if "trimbit_step" not in attrs and "trimbit_scan" in f["config"].attrs:
+                # a run file from before the key: it had the range of the scan (start, stop, step)
+                attrs["trimbit_step"] = abs(int(f["config"].attrs["trimbit_scan"][2]))
             nmod = len(f["config/serials"])
         cfg = {}
         for key, value in attrs.items():
@@ -223,7 +241,7 @@ class TrimRun:
             if len(values) == 1:
                 values = np.repeat(values, nmod)
             cfg[key] = [None if np.isnan(v) else kind(v) for v in values]
-        for key in ("threshold_scan", "vtrim_scan", "trimbit_scan"):
+        for key in ("threshold_scan", "vtrim_scan"):
             cfg[key] = tuple(cfg[key])
         cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
         cfg["fit_trimbits"] = bool(cfg["fit_trimbits"])
@@ -254,7 +272,12 @@ class TrimRun:
                         raise ValueError(f"{key} has {len(value)} entries for {nmod} modules; give one per"
                                          f" module, a single number, or {PER_MODULE[key]}")
                     value = np.array([np.nan if v is None else float(v) for v in value])
-                elif key in ("threshold_scan", "vtrim_scan", "trimbit_scan"):
+                elif key == "trimbit_step":
+                    if not 1 <= value <= MAX_TRIMBIT_STEP or int(value) != value:
+                        raise ValueError(f"trimbit_step must be a whole number from 1 to {MAX_TRIMBIT_STEP},"
+                                         f" got {value}")
+                    value = int(value)
+                elif key in ("threshold_scan", "vtrim_scan"):
                     value = np.asarray(value)
                     if value.shape != (3,) or value[2] == 0:
                         raise ValueError(f"{key} must be (start, stop, step) with a step, got {value}")

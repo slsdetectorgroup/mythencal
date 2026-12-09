@@ -29,7 +29,7 @@ from . import config as trimconfig
 from . import report
 from .analysis import analyze_step, continue_run, ordered, plot_step, trim_file_base, write_trim_files
 from .detector import COUNTER_DAC
-from .run import NCHAN, STEPS, TrimRun, scan_values, step_exptime, verify_scan
+from .run import NCHAN, STEPS, TrimRun, scan_values, step_exptime, trimbit_scan, verify_scan
 
 
 DAC_SETTLE = 0.05   # seconds between setting the dac and starting the detector
@@ -200,7 +200,7 @@ def acquire_trimbits(det, rx, run):
     det.set_counters([ic])
     det.set_thresholds(vth, counter=ic)
     det.set_dac("vtrim", vtrim)
-    values, data, valid = _scan(det, rx, run, "TBscan", "trimbits", cfg["trimbit_scan"])
+    values, data, valid = _scan(det, rx, run, "TBscan", "trimbits", trimbit_scan(cfg))
     run.write_scan("trimbits", values, data, valid, vth=vth, vtrim=vtrim)
 
 

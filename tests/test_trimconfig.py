@@ -108,9 +108,10 @@ def test_the_example_configuration_is_valid():
     (("nsigma = 3", "exptime_vtrim = 0"), "exptime_vtrim must be above 0"),
     (("nsigma = 3", 'exptime_verify = "short"'), "must be a number"),
     (("nsigma = 3", "exptime_threshold = 1"), "unknown key"),
-    (("nsigma = 3", "trimbit_scan = [0, 63, 2]"), "do not end on 63; the stop could be 62"),
-    (("nsigma = 3", "trimbit_scan = [0, 64, 2]"), "within 0 to 63"),
-    (("nsigma = 3", "trimbit_scan = [0, 63, -1]"), "other sign of step"),
+    (("nsigma = 3", "trimbit_scan = [0, 62, 2]"), "give its step, trimbit_step, in place of trimbit_scan"),
+    (("nsigma = 3", "trimbit_step = 0"), "trimbit_step must be from 1 to 8"),
+    (("nsigma = 3", "trimbit_step = 16"), "trimbit_step must be from 1 to 8"),
+    (("nsigma = 3", "trimbit_step = 2.5"), "trimbit_step must be a number"),
     (("nsigma = 3", "vtrim_scan = [800, 2400]"), "three whole numbers"),
     (("nsigma = 3", "vtrim_scan = [800, 3000, 40]"), "within 0 to 2800"),
     (("nsigma = 3", "verify_step = -5"), "verify_step must be above 0"),
@@ -137,7 +138,7 @@ def test_every_key_is_in_the_documentation():
     for key in trimconfig.REQUIRED:
         if key != "gains":
             assert re.search(rf"^\| \[`{key}`\].*\| required \|", text, flags=re.M), key
-    for key in ("highvoltage", "vicin", "nsigma", "nsigma_vtrim", "vtrim_scan", "trimbit_scan"):
+    for key in ("highvoltage", "vicin", "nsigma", "nsigma_vtrim", "vtrim_scan", "trimbit_step"):
         default = trimconfig.DEFAULTS[key]
         shown = str(list(default)) if isinstance(default, tuple) else str(default)
         assert re.search(rf"^\| \[`{key}`\].*\| `{re.escape(shown)}` \|", text, flags=re.M), key
@@ -549,19 +550,19 @@ SCANS = """exptime_vtrim = 0.02
 exptime_trimbits = 0.05
 exptime_verify = 0.04
 vtrim_scan = [400, 2800, 40]
-trimbit_scan = [0, 62, 2]
+trimbit_step = 2
 verify_step = 10"""
 
 
 def test_scan_settings_of_the_configuration(tmp_path):
     cfg = trimconfig.load_config(write(tmp_path))
     assert [cfg[k] for k in ("exptime_vtrim", "exptime_trimbits", "exptime_verify")] == [0.1, 0.1, 0.1]
-    assert cfg["vtrim_scan"] == (0, 2800, 20) and cfg["trimbit_scan"] == (0, 63, 1) and cfg["verify_step"] is None
+    assert cfg["vtrim_scan"] == (0, 2800, 20) and cfg["trimbit_step"] == 1 and cfg["verify_step"] is None
     assert trimconfig.scan_settings(cfg, cfg["gains"][0])["verify_step"] == 5
     cfg = trimconfig.load_config(write(tmp_path, extra=SCANS))
     assert trimconfig.scan_settings(cfg, cfg["gains"][0]) == dict(
         exptime_vtrim=0.02, exptime_trimbits=0.05, exptime_verify=0.04, vtrim_scan=(400, 2800, 40),
-        trimbit_scan=(0, 62, 2), verify_step=10)
+        trimbit_step=2, verify_step=10)
 
 
 def test_scans_with_their_own_exposure_and_steps(tmp_path, det, monkeypatch, capsys):
@@ -584,7 +585,7 @@ def test_scans_with_their_own_exposure_and_steps(tmp_path, det, monkeypatch, cap
     assert [run.scan_exptime(s) for s in ("threshold", "vtrim", "trimbits", "verify")] == [0.1, 0.02, 0.05, 0.04]
     assert run.target_scale("vtrim") == pytest.approx(0.2) and run.target_scale("trimbits") == pytest.approx(0.5)
     cfg = run.config
-    assert cfg["vtrim_scan"] == (400, 2800, 40) and cfg["trimbit_scan"] == (0, 62, 2) and cfg["verify_step"] == 10
+    assert cfg["vtrim_scan"] == (400, 2800, 40) and cfg["trimbit_step"] == 2 and cfg["verify_step"] == 10
     # the counts of the scans are those of their exposure: the plateau of the trimbit scan is half that of step 1
     plateau = np.median(run.read("threshold", "fit")["ampl"])
     assert 0.4 * plateau < np.median(run.read_scan("trimbits")[1][:, -1]) < 0.65 * plateau
@@ -608,9 +609,9 @@ def test_scan_settings_change_with_their_step(tmp_path, det, monkeypatch, capsys
     run = quiet(cli.trim, str(write(tmp_path)))[0]
     assert run.config["exptime_trimbits"] == 0.1 and run.config["verify_step"] == 5
     # a scan that is not taken again keeps its settings
-    extra = "exptime_trimbits = 0.03\ntrimbit_scan = [1, 63, 2]"
+    extra = "exptime_trimbits = 0.03\ntrimbit_step = 4"
     with pytest.raises(SystemExit, match=r"exptime_trimbits is 0.03 in the configuration, the trimbits scan was"
-                                         r" taken with 0.1; trimbit_scan is \[1, 63, 2\].*Run the step trimbits again"):
+                                         r" taken with 0.1; trimbit_step is 4.*Run the step trimbits again"):
         cli.trim(str(write(tmp_path, steps=["verify"], extra=extra)))
     with pytest.raises(SystemExit, match="Run the step trimbits again"):
         cli.trim(str(write(tmp_path, steps=["trimbits"], extra=extra + "\nanalyze_only = true")))
@@ -619,8 +620,11 @@ def test_scan_settings_change_with_their_step(tmp_path, det, monkeypatch, capsys
     threshold = run.read_scan("threshold")[1]
     quiet(cli.trim, str(write(tmp_path, steps=["trimbits", "trimfile", "verify"], extra=extra)))
     np.testing.assert_array_equal(run.read_scan("threshold")[1], threshold)
-    assert run.config["exptime_trimbits"] == 0.03 and run.config["trimbit_scan"] == (1, 63, 2)
-    assert run.scan_exptime("trimbits") == 0.03 and len(run.read_scan("trimbits")[0]) == 32
+    assert run.config["exptime_trimbits"] == 0.03 and run.config["trimbit_step"] == 4
+    assert run.scan_exptime("trimbits") == 0.03 and run.read_scan("trimbits")[0].tolist() == list(range(1, 62, 4))
+    # every trimbit can be chosen all the same, also those between the scan points and beyond the last
+    chosen = np.unique(run.read("trimbits", "trimbits"))
+    assert (chosen % 4 != 1).any()
     assert [run.status(s) for s in STEPS] == ["done"] * 5
     after = run.read("verify", "fit")["flex"][0]
     assert after[after > 0].std() < 5

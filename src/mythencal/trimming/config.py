@@ -11,7 +11,7 @@
     vicin = 1500
 
     # vtrim_scan = [0, 2800, 20]     # start, stop, step
-    # trimbit_scan = [0, 63, 1]
+    # trimbit_step = 4               # the trimbit scan covers 0 to 63 in steps of this
     # verify_step = 10               # DAC; left out, the step of the threshold scan
 
     nsigma = 3               # target threshold: median + nsigma rms
@@ -56,7 +56,7 @@ from pathlib import Path
 
 import tomllib
 
-from .run import DEFAULT_CONFIG, STEP_EXPTIME, STEPS, NCHAN
+from .run import DEFAULT_CONFIG, MAX_TRIMBIT_STEP, STEP_EXPTIME, STEPS, NCHAN
 
 GAINS = ("defaultGain", "highestGain", "lowGain", "superHighGain", "lowestGain")
 SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}   # of slsdet.detectorSettings
@@ -67,11 +67,11 @@ DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, vtrim=Non
                 chanmask={},
                 analyze_only=False, force=False, write_raw=False, plot=True, verbose=False,
                 exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,         # None: exptime
-                vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_scan=DEFAULT_CONFIG["trimbit_scan"],
+                vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_step=DEFAULT_CONFIG["trimbit_step"],
                 verify_step=None)                                                       # None: of the threshold scan
-SCAN_LIMITS = {"vtrim_scan": (0, 2800), "trimbit_scan": (0, 63)}      # lowest and highest value of a scan
+SCAN_LIMITS = {"vtrim_scan": (0, 2800)}      # lowest and highest value of a scan
 # the step whose scan a key of the configuration belongs to
-KEY_STEP = dict({key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_scan="trimbits",
+KEY_STEP = dict({key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_step="trimbits",
                 verify_step="verify")
 GAIN_KEYS = ("gain", "settings", "threshold_scan")
 OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")       # the range of the threshold scan, before it was one key
@@ -117,6 +117,9 @@ def check_config(raw, source="configuration"):
     known = set(REQUIRED) | set(DEFAULTS)
     if set(raw) & set(OLD_SCAN_KEYS):
         raise ConfigError(f"{source}: {OLD_SCAN} (found {sorted(set(raw) & set(OLD_SCAN_KEYS))})")
+    if "trimbit_scan" in raw:
+        raise ConfigError(f"{source}: the trimbit scan always covers the trimbits from 0 to 63 now; give its step,"
+                          " trimbit_step, in place of trimbit_scan = [start, stop, step]")
     unknown = sorted(set(raw) - known)
     if unknown:
         raise ConfigError(f"{source}: unknown key(s) {unknown}; the keys are {sorted(known)}")
@@ -135,6 +138,9 @@ def check_config(raw, source="configuration"):
             raise ConfigError(f"{key} must be above 0, got {cfg[key]!r}")
     for key, limits in SCAN_LIMITS.items():
         cfg[key] = _scan_range(key, cfg[key], limits)
+    _number(cfg, "trimbit_step", int)
+    if not 1 <= cfg["trimbit_step"] <= MAX_TRIMBIT_STEP:
+        raise ConfigError(f"trimbit_step must be from 1 to {MAX_TRIMBIT_STEP}, got {cfg['trimbit_step']}")
     if cfg["verify_step"] is not None:
         _number(cfg, "verify_step", int)
         if cfg["verify_step"] <= 0:

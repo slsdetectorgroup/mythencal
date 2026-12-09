@@ -129,6 +129,19 @@ def test_scans_follow_the_threshold_scan_unless_set(tmp_path):
     cfg = run.config
     assert [step_exptime(cfg, s) for s in ("threshold", "vtrim", "trimbits", "verify")] == [0.2] * 4
     assert cfg["verify_step"] == 5 and verify_scan(cfg) == (1500, 1000, -5)
+    from mythencal.trimming.run import trimbit_scan
+    assert cfg["trimbit_step"] == 1 and trimbit_scan(cfg) == (0, 63, 1)
+    # centred in 0..63: what a step leaves over is shared between the ends, the smaller half first
+    assert [trimbit_scan(dict(trimbit_step=s)) for s in range(2, 9)] == [
+        (0, 62, 2), (0, 63, 3), (1, 61, 4), (1, 61, 5), (1, 61, 6), (0, 63, 7), (3, 59, 8)]
+    with pytest.raises(ValueError, match="trimbit_step must be a whole number from 1 to 8"):
+        run.set_config(trimbit_step=16)
+    # a run file from before the key had the range of the scan
+    import h5py
+    with h5py.File(run.path, "a") as f:
+        del f["config"].attrs["trimbit_step"]
+        f["config"].attrs["trimbit_scan"] = np.array([1, 63, 2])
+    assert run.config["trimbit_step"] == 2 and "trimbit_scan" not in run.config
     data = np.zeros((1, 3, 1280))
     run.write_scan("threshold", [3, 2, 1], data)
     run.write_scan("vtrim", [1, 2, 3], data)
