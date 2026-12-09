@@ -468,9 +468,11 @@ def test_fixed_vtrim(tmp_path, det, capsys):
     out = capsys.readouterr().out
     assert "  vtrim  fixed in the configuration for module 0\n" in out and "  scan  vtrim 0 to 2800" in out
     assert run.config["vtrim"] == [given, None] and run.has_scan("vtrim")
-    assert run.read("vtrim", "vtrim").tolist() == [given, scanned[1]]
+    rescanned = run.read("vtrim", "vtrim").tolist()
+    # the scan was taken again: the noise of its frames moves the vtrim of module 1 by a few DAC
+    assert rescanned[0] == given and abs(rescanned[1] - scanned[1]) <= 5
     assert run.read("vtrim", "fixed").tolist() == [True, False]
-    assert run.read("trimbits", "vtrim_used").tolist() == [given, scanned[1]]
+    assert run.read("trimbits", "vtrim_used").tolist() == rescanned
     assert [run.status(s) for s in STEPS] == ["done"] * 5
 
     # every module fixed: no scan, and the one of before is gone
