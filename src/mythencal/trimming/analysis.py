@@ -340,9 +340,21 @@ def analyze_threshold(run, force=False):
 
 
 def analyze_vtrim(run, force=False):
-    """Vtrim per module from the vtrim scan with trimbits 63."""
+    """Vtrim per module from the vtrim scan with trimbits 63. A module with
+    a fixed vtrim in the configuration gets that one; when all have one, no
+    scan is needed (one that is there is analysed all the same, to show
+    where the channels reach their target)."""
     run.require("threshold", "vth", "counts")
     cfg = run.config
+    given = cfg["vtrim"]
+    fixed = np.array([v is not None for v in given])
+    if fixed.any():
+        report.out(report.fixed_vtrim_line(given))
+    if fixed.all() and not run.has_scan("vtrim"):
+        vtrim = np.array(given, dtype=np.int32)
+        run.write_results("vtrim", vtrim=vtrim, fixed=fixed)
+        report.out(report.vtrim_report(run))
+        return vtrim
     values, data, valid = run.read_scan("vtrim")
     report.out(report.scan_line("vtrim", values, run.attrs("vtrim").get("acquired"),
                                 run.scan_exptime("vtrim")))
@@ -359,7 +371,9 @@ def analyze_vtrim(run, force=False):
         vtrim[imod], per_channel[imod] = find_target_vtrim(
             data[imod], values[0], values[-1], counts[imod].copy(), chanmask[imod], cfg["nsigma_vtrim"],
             return_channels=True)
-    run.write_results("vtrim", vtrim=vtrim, per_channel=per_channel)
+        if fixed[imod]:
+            vtrim[imod] = given[imod]
+    run.write_results("vtrim", vtrim=vtrim, per_channel=per_channel, fixed=fixed)
     report.out(report.vtrim_report(run))
     return vtrim
 
@@ -563,7 +577,16 @@ def continue_run(cfg, gain, notes=None):
             + f". Run the step{'s' if len(kept) > 1 else ''} {', '.join(kept)} again to change this")
     run.set_config(**{key: now for key, (was, now) in scans.items()})
     nmod=run.nmod
-    new=dict(nsigma=float(cfg["nsigma"]), nsigma_vtrim=float(cfg["nsigma_vtrim"]),
+    # A fixed vtrim is put in by the vtrim step: the later steps must not go on with another one
+    given=trimconfig.per_module_vtrim(cfg, nmod)
+    if "vtrim" not in cfg["steps"] and run.has("vtrim", "vtrim"):
+        found=run.read("vtrim", "vtrim").tolist()
+        differ=[f"module {imod}: {v} in the configuration, {found[imod]} in the run"
+                for imod, v in enumerate(given) if v is not None and v!=found[imod]]
+        if differ:
+            raise StepError(f"{path.name}: the vtrim of the configuration is not the one of the run ("
+                            + "; ".join(differ) + "). Run the step vtrim again to change it")
+    new=dict(nsigma=float(cfg["nsigma"]), nsigma_vtrim=float(cfg["nsigma_vtrim"]), vtrim=given,
              fit_trimbits=cfg["fit_trimbits"], nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"])
     chanmask=trimconfig.chanmask_lists(cfg, nmod)
     changed={key: (old[key], value) for key, value in new.items() if old[key]!=value}

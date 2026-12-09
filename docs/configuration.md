@@ -32,6 +32,7 @@ Top-level keys:
 | [`verify_step`](#verify_step) | integer | step of `threshold_scan` | Step of the verify scan in DAC |
 | [`nsigma`](#nsigma) | number | `3` | Target threshold: median + `nsigma` rms |
 | [`nsigma_vtrim`](#nsigma_vtrim) | number | `3` | Vtrim: median - `nsigma_vtrim` rms |
+| [`vtrim`](#vtrim) | integer, list or `"auto"` | from the scan | A fixed vtrim in place of the one from the vtrim scan |
 | [`fit_trimbits`](#fit_trimbits) | true/false | `true` | Trimbit from a fit of the trimbit scan |
 | [`nph`](#nph) | number, list or `"auto"` | automatic | Expected plateau counts for the noise cut of the S-curve fit |
 | [`steps`](#steps) | list of strings | required | The steps to run |
@@ -154,6 +155,28 @@ its channels plus `nsigma` times their rms. Default `3`.
 The vtrim of a module is the median of the vtrim at which its channels reach
 their target with trimbits 63, minus `nsigma_vtrim` times their rms.
 Channels that never reach their target are left out. Default `3`.
+
+### `vtrim`
+
+A fixed vtrim, 0 to 2800, in place of the one chosen from the vtrim scan.
+Give one number for all modules, or a list with one entry per module; an
+entry `"auto"` leaves that module to the scan. Left out, every module gets
+the vtrim of the scan.
+
+```toml
+vtrim = 1100                  # all modules
+# vtrim = [1100, "auto"]      # or one entry per module
+```
+
+The value is put in by the `"vtrim"` step, which stays among the
+[`steps`](#steps). With a vtrim for every module that step takes no scan,
+and a vtrim scan the run file has from before is removed. Otherwise the scan
+is taken as usual, and the table of the step still shows where the channels
+of a module with a fixed vtrim reach their target.
+
+On an existing run the vtrim changes when the `"vtrim"` step is run again,
+followed by the steps after it. Without `"vtrim"` among the steps, a vtrim
+that differs from the one of the run stops the program.
 
 ### `fit_trimbits`
 
@@ -280,4 +303,5 @@ What the scans were recorded with cannot change under a run file:
 - `exptime_vtrim`, `exptime_trimbits`, `exptime_verify`, `vtrim_scan`,
   `trimbit_scan` and `verify_step` can change when the step they belong to
   is run again.
-- The [analysis](#analysis) keys and `[chanmask]` can always change.
+- The [analysis](#analysis) keys and `[chanmask]` can always change. A fixed
+  [`vtrim`](#vtrim) takes effect when the `"vtrim"` step is run again.

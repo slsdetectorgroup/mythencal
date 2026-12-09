@@ -168,8 +168,13 @@ def acquire_threshold(det, rx, run):
 ###########################################################
 
 def acquire_vtrim(det, rx, run):
+    """The vtrim scan; with a fixed vtrim for every module there is none, and
+    a scan the run file has from before is removed."""
     run.require("threshold", "vth")
     cfg = run.config
+    if all(v is not None for v in cfg["vtrim"]):
+        run.clear("vtrim")
+        return
     ic = cfg["counter"]
     vth = run.read("threshold", "vth")
     apply_config(det, cfg, "vtrim")
@@ -288,7 +293,8 @@ def trim_config(det, rx, cfg, gain):
     name = trimconfig.run_name(cfg, gain)
     if "threshold" in steps and not cfg["analyze_only"]:
         nmod = det.nmod
-        nph = trimconfig.per_module_nph(cfg, nmod)        # both fail here, before the detector is touched
+        nph = trimconfig.per_module_nph(cfg, nmod)        # these fail here, before the detector is touched
+        vtrim = trimconfig.per_module_vtrim(cfg, nmod)
         chanmask = trimconfig.chanmask_lists(cfg, nmod)
         folder = trimconfig.run_folder(cfg, gain)
         det.stop_receiver()
@@ -298,7 +304,7 @@ def trim_config(det, rx, cfg, gain):
         det.set_counters([0, 1, 2])
         run = new_run(det, name, *gain["threshold_scan"], nph, cfg["nsigma"], chanmask,
                       path=trimconfig.run_path(cfg, gain), write_raw=cfg["write_raw"],
-                      nsigma_vtrim=cfg["nsigma_vtrim"], fit_trimbits=cfg["fit_trimbits"],
+                      nsigma_vtrim=cfg["nsigma_vtrim"], vtrim=vtrim, fit_trimbits=cfg["fit_trimbits"],
                       **trimconfig.scan_settings(cfg))
         how, notes = "new", []
     else:

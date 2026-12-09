@@ -31,6 +31,13 @@ def test_configuration_round_trip(tmp_path):
     assert run.config["nph"] == [None, None]
     with pytest.raises(ValueError, match="3 entries for 2 modules"):
         run.set_config(nph=[1, 2, 3])
+    assert run.config["vtrim"] == [None, None]
+    run.set_config(vtrim=[1100, None])
+    assert run.config["vtrim"] == [1100, None] and isinstance(run.config["vtrim"][0], int)
+    run.set_config(vtrim=900)
+    assert run.config["vtrim"] == [900, 900]
+    with pytest.raises(ValueError, match="vtrim has 1 entries for 2 modules"):
+        run.set_config(vtrim=[900])
     with pytest.raises(KeyError, match="nsigmas"):
         run.set_config(nsigmas=4)
     with pytest.raises(ValueError, match="step"):

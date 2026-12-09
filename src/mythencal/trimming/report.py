@@ -237,6 +237,16 @@ def scan_line(name, values, acquired, exptime=None):
                              + (f", taken {acquired}" if acquired else ""))
 
 
+def fixed_vtrim_line(vtrim):
+    """One line on the modules whose vtrim is the one of the configuration;
+    ``vtrim`` has None for the others."""
+    fixed = [imod for imod, v in enumerate(vtrim) if v is not None]
+    if len(fixed) == len(vtrim):
+        return _labelled("vtrim", "fixed in the configuration for every module")
+    return _labelled("vtrim", f"fixed in the configuration for module{'s' if len(fixed) > 1 else ''} "
+                              + ", ".join(str(imod) for imod in fixed))
+
+
 def threshold_rows(serials, chanmask, vth, counts, fit):
     """Step 1, one row per module and the warnings: channels without a fit
     and masked, median and rms of the fitted threshold, median plateau and
@@ -284,7 +294,8 @@ def vtrim_rows(serials, vth, counts, vt):
     scan, the channels masked and those that never reach their target, the
     median and rms of the vtrim at which the other channels reach it, the
     channels that do so below the chosen vtrim, and that vtrim. ``vt`` is what
-    plot.read_vtrim returns, so the numbers are those of its figures."""
+    plot.read_vtrim returns, so the numbers are those of its figures. A
+    module with a fixed vtrim (``vt["fixed"]``) has that one as the chosen."""
     rows, warnings = [], []
     for imod in range(len(vth)):
         chan, cross, never, median, sigma = plot.vtrim_stats(vt, imod)
@@ -293,7 +304,8 @@ def vtrim_rows(serials, vth, counts, vt):
         start = [imod, f"{int(serials[imod]):04d}", int(vth[imod]), masked]
         if not ((counts[imod][chan] > 0) & ~never).any():
             rows.append(start + ["-", "-", "-", "-", chosen])
-            _flag(warnings, imod, "vtrim", f"no channel to choose the vtrim from, it is the default {chosen}")
+            if not vt.get("fixed", np.zeros(len(vth), dtype=bool))[imod]:
+                _flag(warnings, imod, "vtrim", f"no channel to choose the vtrim from, it is the default {chosen}")
             continue
         below = int(((cross < chosen) & ~never).sum())
         rows.append(start + [int(never.sum()), f"{median:.0f}", f"{sigma:.0f}", below, chosen])
@@ -309,8 +321,13 @@ def vtrim_rows(serials, vth, counts, vt):
 def vtrim_report(run):
     """The table of step 2 and its warnings, as text; a blank line ends the
     block."""
-    rows, warnings = vtrim_rows(run.serials, run.read("threshold", "vth"), run.read("threshold", "counts"),
-                                plot.read_vtrim(run.path))
+    vt = plot.read_vtrim(run.path)
+    vth = run.read("threshold", "vth")
+    if vt is None:                # a fixed vtrim for every module and no scan
+        rows = [[imod, f"{int(sn):04d}", int(vth[imod]), len(run.chanmask[imod]), "-", "-", "-", "-", int(vtrim)]
+                for imod, (sn, vtrim) in enumerate(zip(run.serials, run.read("vtrim", "vtrim")))]
+        return _block("vtrim", VTRIM_COLUMNS, rows, [])
+    rows, warnings = vtrim_rows(run.serials, vth, run.read("threshold", "counts"), vt)
     return _block("vtrim", VTRIM_COLUMNS, rows, warnings)
 
 

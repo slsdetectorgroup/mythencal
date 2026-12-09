@@ -60,7 +60,9 @@ the exposure of each scan.
   scan, not on the number of steps: fewer steps with a longer exposure save
   the overhead of the steps.
 - The **trimbit scan** gets by with about a tenth of that exposure per step.
-- The **vtrim scan** needs little: it gives one number per module.
+- The **vtrim scan** needs little: it gives one number per module. With a
+  [`vtrim`](configuration.md#vtrim) in the configuration for every module it
+  is not taken at all.
 - The **verify scan** does not change the trimming, it only measures it.
 
 !!! note "To be written"

@@ -13,7 +13,8 @@ The trimming is done in five steps, each with a group of its own in the file:
         fit [nmod, 1280] (fit_scurve.FIT_DTYPE), vth [nmod], counts [nmod, 1280]
     /vtrim       vtrim scan with trimbits 63 at the target threshold
         values, data, valid, vth_used [nmod]
-        per_channel [nmod, 1280], vtrim [nmod]
+        per_channel [nmod, 1280], vtrim [nmod], fixed [nmod] (True: the vtrim is the one of the
+        configuration; when that holds for every module there is no scan and no per_channel)
     /trimbits    trimbit scan at the target threshold and vtrim
         values, data, valid, vth_used, vtrim_used
         trimbits [nmod, 1280], fit [nmod, 1280] (analysis.TRIMBIT_FIT_DTYPE)
@@ -59,6 +60,7 @@ SCAN_DATASETS = ("values", "data", "valid")
 
 # Every key of the configuration with its default. nph is the expected
 # plateau of the S-curve fit per module, None for the automatic noise cut.
+# vtrim is a fixed vtrim per module, None for the one chosen from the vtrim scan.
 # exptime is the exposure of the threshold scan; the other scans have it too
 # unless exptime_<step> is given. The verify scan has the range of the
 # threshold scan, moved by verify_offset, in steps of verify_step (None: the
@@ -69,7 +71,7 @@ DEFAULT_CONFIG = dict(
     exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,
     threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_scan=(0, 63, 1),
     verify_offset=100, verify_step=None,
-    nsigma=3.0, nsigma_vtrim=3.0, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
+    nsigma=3.0, nsigma_vtrim=3.0, vtrim=None, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
     write_raw=False,
 )
 
@@ -77,6 +79,8 @@ DEFAULT_CONFIG = dict(
 STEP_EXPTIME = {"vtrim": "exptime_vtrim", "trimbits": "exptime_trimbits", "verify": "exptime_verify"}
 # keys that are not stored when they are None: the value then follows another key
 FOLLOWING = (*STEP_EXPTIME.values(), "verify_step")
+# keys with one entry per module, None for a module that is left to the analysis
+PER_MODULE = {"nph": "None for the automatic noise cut", "vtrim": "None for the vtrim of the scan"}
 
 
 def step_exptime(cfg, step):
@@ -201,8 +205,9 @@ class TrimRun:
 
     @property
     def config(self):
-        """The configuration as a dict; ``nph`` is a list with one entry per
-        module, None where the noise cut is taken from the data."""
+        """The configuration as a dict; ``nph`` and ``vtrim`` are lists with
+        one entry per module, None where the noise cut is taken from the data
+        and where the vtrim is chosen from the vtrim scan."""
         with h5py.File(self.path, "r") as f:
             attrs = {k: v for k, v in f["config"].attrs.items() if k in DEFAULT_CONFIG}
             nmod = len(f["config/serials"])
@@ -213,10 +218,11 @@ class TrimRun:
             elif isinstance(value, np.generic):
                 value = value.item()
             cfg[key] = value
-        nph = np.atleast_1d(np.asarray(cfg.get("nph", np.nan), dtype=float))
-        if len(nph) == 1:
-            nph = np.repeat(nph, nmod)
-        cfg["nph"] = [None if np.isnan(v) else float(v) for v in nph]
+        for key, kind in (("nph", float), ("vtrim", int)):
+            values = np.atleast_1d(np.asarray(cfg.get(key, np.nan), dtype=float))
+            if len(values) == 1:
+                values = np.repeat(values, nmod)
+            cfg[key] = [None if np.isnan(v) else kind(v) for v in values]
         for key in ("threshold_scan", "vtrim_scan", "trimbit_scan"):
             cfg[key] = tuple(cfg[key])
         cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
@@ -241,12 +247,12 @@ class TrimRun:
                     continue
                 if key in FOLLOWING and not value > 0:
                     raise ValueError(f"{key} must be above 0, got {value}")
-                if key == "nph":
+                if key in PER_MODULE:
                     if value is None or np.isscalar(value):
                         value = [value] * nmod
                     if len(value) != nmod:
-                        raise ValueError(f"nph has {len(value)} entries for {nmod} modules; give one per"
-                                         " module, a single number, or None for the automatic noise cut")
+                        raise ValueError(f"{key} has {len(value)} entries for {nmod} modules; give one per"
+                                         f" module, a single number, or {PER_MODULE[key]}")
                     value = np.array([np.nan if v is None else float(v) for v in value])
                 elif key in ("threshold_scan", "vtrim_scan", "trimbit_scan"):
                     value = np.asarray(value)
@@ -343,6 +349,15 @@ class TrimRun:
             g.attrs["status"] = "acquired"
             g.attrs["acquired"] = _now()
             g.attrs["exptime"] = float(exptime)
+            self._mark_later_stale(f, step)
+
+    def clear(self, step):
+        """Remove the recorded scan and the results of ``step``; the results
+        of the later steps go stale."""
+        self._check_step(step)
+        with h5py.File(self.path, "a") as f:
+            if step in f:
+                del f[step]
             self._mark_later_stale(f, step)
 
     def scan_exptime(self, step):

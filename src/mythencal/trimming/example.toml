@@ -30,6 +30,13 @@ vicin = 1500
 
 nsigma = 3               # target threshold: median + nsigma rms
 
+# A fixed vtrim in place of the one chosen from the vtrim scan: one number,
+# or one entry per module ("auto" entries keep the vtrim of the scan). With
+# a vtrim for every module the vtrim step takes no scan; it stays among the
+# steps, and is run again to change the vtrim of an existing run.
+# vtrim = 1100
+# vtrim = [1100, "auto"]
+
 # The trimbit of a channel comes from a fit of its trimbit scan around the
 # target counts, with the S-curve of the channel from the threshold scan.
 # Switched off, it is the first trimbit with counts above target - sqrt(target).

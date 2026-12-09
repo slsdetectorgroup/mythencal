@@ -10,7 +10,7 @@ import pytest
 
 from fakedetector import FakeMythen3, wrap
 from mythencal import cli, fit_scurve as fsc
-from mythencal.trimming import acquire, config as trimconfig, detector
+from mythencal.trimming import acquire, config as trimconfig, detector, trimfile
 from mythencal.trimming.run import STEPS
 
 NMOD = 2
@@ -114,6 +114,9 @@ def test_the_example_configuration_is_valid():
     (("nsigma = 3", "vtrim_scan = [800, 2400]"), "three whole numbers"),
     (("nsigma = 3", "vtrim_scan = [800, 3000, 40]"), "within 0 to 2800"),
     (("nsigma = 3", "verify_step = -5"), "verify_step must be above 0"),
+    (("nsigma = 3", "vtrim = 3000"), "vtrim must be within 0 to 2800"),
+    (("nsigma = 3", "vtrim = [1100.5]"), "vtrim entries must be whole numbers"),
+    (("nsigma = 3", 'vtrim = [1100, "scan"]'), "vtrim entries must be whole numbers"),
 ])
 def test_mistakes_are_reported(tmp_path, change, message):
     f = tmp_path / "trim.toml"
@@ -442,6 +445,60 @@ def test_a_run_opens_and_closes_with_a_block(tmp_path, det, capsys):
     cli.trim(str(write(tmp_path, steps=["vtrim"], extra="nsigma_vtrim = 2\nanalyze_only = true")))
     lines = capsys.readouterr().out.splitlines()
     assert lines[1] == f"  run file  {run.path} (analysis only, no detector)" and lines[4] == ""
+
+
+def test_fixed_vtrim(tmp_path, det, capsys):
+    run = quiet(cli.trim, str(write(tmp_path)))[0]
+    scanned = run.read("vtrim", "vtrim").tolist()
+    assert run.config["vtrim"] == [None, None] and not run.read("vtrim", "fixed").any()
+    given = scanned[0] - 100
+    assert trimconfig.load_config(write(tmp_path, extra='vtrim = "auto"'))["vtrim"] is None
+
+    # the vtrim is put in by its step: the later steps do not go on with another one
+    with pytest.raises(SystemExit, match=f"module 0: {given} in the configuration, {scanned[0]} in the run.*"
+                                         "Run the step vtrim again"):
+        cli.trim(str(write(tmp_path, steps=STEPS[2:], extra=f"vtrim = {given}")))
+    with pytest.raises(trimconfig.ConfigError, match="vtrim has 3 entries for 2 modules"):
+        cli.trim(str(write(tmp_path, steps=STEPS[1:], extra="vtrim = [1000, 1000, 1000]")))
+    capsys.readouterr()
+
+    # one module fixed: the scan is taken, the other module has the vtrim of the scan
+    cli.trim(str(write(tmp_path, steps=STEPS[1:], extra=f'vtrim = [{given}, "auto"]')))
+    out = capsys.readouterr().out
+    assert "  vtrim  fixed in the configuration for module 0\n" in out and "  scan  vtrim 0 to 2800" in out
+    assert run.config["vtrim"] == [given, None] and run.has_scan("vtrim")
+    assert run.read("vtrim", "vtrim").tolist() == [given, scanned[1]]
+    assert run.read("vtrim", "fixed").tolist() == [True, False]
+    assert run.read("trimbits", "vtrim_used").tolist() == [given, scanned[1]]
+    assert [run.status(s) for s in STEPS] == ["done"] * 5
+
+    # every module fixed: no scan, and the one of before is gone
+    cli.trim(str(write(tmp_path, steps=STEPS[1:], extra=f"vtrim = {given}")))
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    start = lines.index("Step 2 of 5, vtrim: vtrim scan with trimbits 63 at the target threshold")
+    assert lines[start + 1] == "  vtrim  fixed in the configuration for every module"
+    assert [row.split()[4:] for row in lines[start + 4:start + 6]] == [["-", "-", "-", "-", str(given)]] * 2
+    assert "scan  vtrim 0 to" not in out
+    assert not run.has_scan("vtrim") and not run.has("vtrim", "per_channel")
+    assert run.read("vtrim", "vtrim").tolist() == [given, given] and run.read("vtrim", "fixed").all()
+    assert run.read("trimbits", "vtrim_used").tolist() == [given, given]
+    # the detector had it when the trimbit files were written
+    assert run.read("trimfile", "dacs")[trimfile.dac_index("vtrim")].tolist() == [given, given]
+    assert [run.status(s) for s in STEPS] == ["done"] * 5
+    after = run.read("verify", "fit")["flex"]
+    before = run.read("threshold", "fit")["flex"]
+    assert after[after > 0].std() < before[before > 0].std() / 2
+
+    # the same vtrim goes on without its step, and can be analysed without detector
+    quiet(cli.trim, str(write(tmp_path, steps=STEPS[2:], extra=f"vtrim = {given}")))
+    quiet(cli.trim, str(write(tmp_path, steps=["vtrim"], extra=f"vtrim = {given}\nanalyze_only = true")))
+    assert run.read("vtrim", "vtrim").tolist() == [given, given]
+    with pytest.raises(SystemExit, match="fixed in the configuration"):
+        cli.main(["plot", str(run.path), "--vtrim"])
+    # back to the scan: there is none to analyse
+    with pytest.raises(SystemExit, match="no recorded scan"):
+        cli.trim(str(write(tmp_path, steps=["vtrim"], extra="analyze_only = true")))
 
 
 # ------------------------------------------------------------ mythencal plot

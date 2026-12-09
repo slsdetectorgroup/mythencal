@@ -70,8 +70,10 @@ def read_vtrim(path):
     """What step 2 found, or None if it has no results: a dict with the vtrim
     at which every channel reaches its target ``per_channel`` (nmod, 1280),
     the chosen ``vtrim`` (nmod), ``masked`` (nmod, 1280, True for channels
-    left out), ``nsigma`` and ``end``, the end of the scan that a channel is
-    put at when it never reaches its target."""
+    left out), ``fixed`` (nmod, True where the vtrim is the one of the
+    configuration), ``nsigma`` and ``end``, the end of the scan that a
+    channel is put at when it never reaches its target. None too when every
+    module has a fixed vtrim and there was no scan."""
     run = TrimRun(path)
     if not (run.has("vtrim", "per_channel") and run.has("vtrim", "vtrim")):
         return None
@@ -85,7 +87,8 @@ def read_vtrim(path):
     values = run.read("vtrim", "values")
     # the scan is walked from the baseline towards this end (see find_target_vtrim)
     end = float(values.min() if cfg["sign"] else values.max())
-    return dict(per_channel=per_channel, vtrim=run.read("vtrim", "vtrim"), masked=masked,
+    fixed = run.read("vtrim", "fixed") if run.has("vtrim", "fixed") else np.zeros(len(per_channel), dtype=bool)
+    return dict(per_channel=per_channel, vtrim=run.read("vtrim", "vtrim"), masked=masked, fixed=fixed,
                 nsigma=float(cfg["nsigma_vtrim"]), end=end)
 
 
@@ -306,6 +309,7 @@ def plot_vtrim_module(vt, serials, title, imod):
     import matplotlib.pyplot as plt
     chan, cross, never, median, sigma = vtrim_stats(vt, imod)
     chosen, nsigma = vt["vtrim"][imod], vt["nsigma"]
+    fixed = bool(vt["fixed"][imod]) if "fixed" in vt else False
     cut = median - nsigma * sigma
     low = (cross < chosen) & ~never
     masked = np.flatnonzero(vt["masked"][imod])
@@ -324,7 +328,7 @@ def plot_vtrim_module(vt, serials, title, imod):
                   label=f"median ± σ, σ = {sigma:.0f}" if labels else None)
         a.axhline(median, color="k", lw=1.2, label=f"median {median:.0f}" if labels else None)
         a.axhline(cut, color="C3", lw=1, ls=":", label=f"median − {nsigma:g}σ = {cut:.0f}" if labels else None)
-        a.axhline(chosen, color="C3", lw=1.8, label=f"chosen vtrim {chosen}" if labels else None)
+        a.axhline(chosen, color="C3", lw=1.8, label=f"{'fixed' if fixed else 'chosen'} vtrim {chosen}" if labels else None)
     ax.set_xlim(-NCHAN * 0.02, NCHAN * 1.02)
     ax.set_xlabel("Channel")
     ax.set_ylabel("Vtrim where the channel reaches its target (DAC)")
@@ -334,9 +338,10 @@ def plot_vtrim_module(vt, serials, title, imod):
         axh.hist(cross, bins=np.arange(cross.min() - step / 2, cross.max() + step, step),
                  orientation="horizontal", color="C0", alpha=0.7)
     axh.set_xlabel("Channels")
-    fig.suptitle(f"Vtrim of module {imod} ({serials[imod]:04d}) (step 2): {title}\n"
-                 f"chosen vtrim: median − {nsigma:g}σ of the channels that reach their target,"
-                 " but not below the lowest of them")
+    how = ("the vtrim is fixed in the configuration" if fixed else
+           f"chosen vtrim: median − {nsigma:g}σ of the channels that reach their target,"
+           " but not below the lowest of them")
+    fig.suptitle(f"Vtrim of module {imod} ({serials[imod]:04d}) (step 2): {title}\n{how}")
     fig.canvas.manager.set_window_title(f"Vtrim of module {imod}")
     return fig
 
@@ -370,6 +375,9 @@ def plot_run(path, skip=(), save=None, vtrim=None):
     if vtrim is not None:
         vt = read_vtrim(path)
         if vt is None:
+            if TrimRun(path).has("vtrim", "vtrim"):
+                raise SystemExit(f"{path.name} has no vtrim scan to show: the vtrim of every module is fixed in"
+                                 " the configuration")
             raise SystemExit(f"{path.name} has no vtrim results (step 2)")
         figures = [("", plot_vtrim(vt, serials, title, modules))]
         figures += [(f"_m{imod:02d}", plot_vtrim_module(vt, serials, title, imod)) for imod in sorted(set(vtrim))]

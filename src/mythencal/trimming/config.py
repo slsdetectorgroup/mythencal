@@ -16,6 +16,8 @@
 
     nsigma = 3               # target threshold: median + nsigma rms
     nsigma_vtrim = 3         # vtrim: median - nsigma_vtrim rms, of the channels that reach their target
+    # vtrim = 1100           # a fixed vtrim in place of the one from the vtrim scan; one number, or one
+                             # entry per module ("auto" for a module with the vtrim of the scan)
     # fit_trimbits = false   # trimbits: the first above target - sqrt(target), in place of a fit of the scan
 
     # Expected plateau counts for the noise cut of the S-curve fit. Left out,
@@ -61,7 +63,8 @@ SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}
 SETTINGS = tuple(SETTINGS_NAME)
 
 REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
-DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, fit_trimbits=True, nph=None, chanmask={},
+DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, vtrim=None, fit_trimbits=True, nph=None,
+                chanmask={},
                 analyze_only=False, force=False, write_raw=False, plot=True, verbose=False,
                 exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,         # None: exptime
                 vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_scan=DEFAULT_CONFIG["trimbit_scan"],
@@ -161,6 +164,20 @@ def check_config(raw, source="configuration"):
     for v in nph if isinstance(nph, list) else [nph]:
         if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
             raise ConfigError(f"nph entries must be numbers or \"auto\", got {v!r}")
+
+    vtrim = cfg["vtrim"]
+    if isinstance(vtrim, list):
+        cfg["vtrim"] = vtrim = [None if v == "auto" else v for v in vtrim]
+    elif vtrim == "auto":
+        cfg["vtrim"] = vtrim = None
+    low, high = SCAN_LIMITS["vtrim_scan"]
+    for v in vtrim if isinstance(vtrim, list) else [vtrim]:
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ConfigError(f"vtrim entries must be whole numbers or \"auto\", got {v!r}")
+        if not low <= v <= high:
+            raise ConfigError(f"vtrim must be within {low} to {high}, got {v}")
 
     mask = {}
     if not isinstance(cfg["chanmask"], dict):
@@ -266,3 +283,15 @@ def per_module_nph(cfg, nmod):
                               " a single number, or leave it out for the automatic noise cut")
         return list(nph)
     return [nph] * nmod
+
+
+def per_module_vtrim(cfg, nmod):
+    """The fixed vtrim of every module, None for a module whose vtrim is
+    chosen from the vtrim scan."""
+    vtrim = cfg["vtrim"]
+    if isinstance(vtrim, list):
+        if len(vtrim) != nmod:
+            raise ConfigError(f"vtrim has {len(vtrim)} entries for {nmod} modules; give one per module,"
+                              " a single number, or leave it out for the vtrim of the scan")
+        return list(vtrim)
+    return [vtrim] * nmod
