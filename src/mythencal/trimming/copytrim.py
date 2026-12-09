@@ -15,7 +15,8 @@ the same place or a file that is there already with other contents stop it
 before the first copy.
 
 With the index of the run (``--findex``) the trimbit files of every energy
-that was trimmed under that index are copied.
+that was trimmed under that index are copied, with ``--latest`` those of the
+run with the highest index at every energy.
 
 This module needs no detector.
 """
@@ -110,17 +111,18 @@ def _energy(base):
     return int(round(float(RUN_NAME.fullmatch(base)["energy"])))
 
 
-def _findex_sources(folders, findex):
-    """The trimbit files of every run with the index ``findex`` in
-    ``folders`` and the folders in them, one Source for each settings, gain
-    mode and energy. A run without trimbit files is left out with a note."""
+def _index_sources(folders, findex=None):
+    """The trimbit files of the runs in ``folders`` and the folders in them,
+    one Source for each settings, gain mode and energy: of the run with the
+    index ``findex``, or without one of the run with the highest index that
+    has trimbit files. A run without trimbit files is left out with a note."""
     found = {}                                          # (folder, base) -> [has run file, trimbit files]
     for folder in folders:
         for f in sorted(Path(folder).rglob("*")):
             m = TRIM_FILE.fullmatch(f.name)
             base = m["base"] if m else f.stem if f.suffix == ".h5" else None
             index = base and RUN_NAME.fullmatch(base) and RUN_INDEX.fullmatch(base)
-            if not index or int(index["findex"]) != findex or not f.is_file():
+            if not index or findex not in (None, int(index["findex"])) or not f.is_file():
                 continue
             entry = found.setdefault((f.parent, base), [False, []])
             if m:
@@ -128,34 +130,41 @@ def _findex_sources(folders, findex):
             else:
                 entry[0] = True
     where = ", ".join(str(folder) for folder in folders)
+    runs = "run" if findex is None else f"run with the index {findex}"
     if not found:
-        raise CopyError(f"no run with the index {findex} in {where}")
+        raise CopyError(f"no {runs} in {where}")
 
-    groups, notes = {}, []                              # (settings, gain, energy) -> (folder, base) of its runs
+    def source(folder, base):
+        """The Source of a run, None without trimbit files."""
+        has_run, files = found[folder, base]
+        if has_run:
+            try:
+                return _run_source(folder / f"{base}.h5")
+            except NoTrimFiles:
+                if not files:
+                    return None
+        return Source(base, folder, files)
+
+    groups = {}                                         # (settings, gain, energy) -> index -> (folder, base)
     for folder, base in found:
         m = RUN_NAME.fullmatch(base)
-        groups.setdefault((m["settings"], m["gain"], _energy(base)), []).append((folder, base))
-    several = [runs for runs in groups.values() if len(runs) > 1]
-    if several:
-        raise CopyError(f"the index {findex} has several runs at one energy: "
-                        + "; ".join(", ".join(base for _, base in runs) for runs in several)
-                        + ". Copy these with the run file (.h5) of the one to take")
-
-    sources = []
+        index = int(RUN_INDEX.fullmatch(base)["findex"])
+        groups.setdefault((m["settings"], m["gain"], _energy(base)), {}).setdefault(index, []).append((folder, base))
+    sources, notes = [], []
     for key in sorted(groups, key=lambda k: (k[0], k[2], k[1])):
-        for folder, base in groups[key]:
-            has_run, files = found[folder, base]
-            if has_run:
-                try:
-                    sources.append(_run_source(folder / f"{base}.h5"))
-                    continue
-                except NoTrimFiles:
-                    if not files:
-                        notes.append(f"NOTE leaving out {base}: the trimfile step has not been run")
-                        continue
-            sources.append(Source(base, folder, files))
+        for index in sorted(groups[key], reverse=True):
+            taken = [(base, source(folder, base)) for folder, base in groups[key][index]]
+            notes += [f"NOTE leaving out {base}: the trimfile step has not been run" for base, s in taken if s is None]
+            taken = [(base, s) for base, s in taken if s is not None]
+            if len(taken) > 1:
+                raise CopyError(f"the index {index} has several runs at one energy: "
+                                + ", ".join(base for base, _ in taken)
+                                + ". Copy these with the run file (.h5) of the one to take")
+            if taken:
+                sources.append(taken[0][1])
+                break
     if not sources:
-        raise CopyError(f"no run with the index {findex} in {where} has trimbit files: " + "; ".join(notes))
+        raise CopyError(f"no {runs} in {where} has trimbit files: " + "; ".join(notes))
     sources[0].notes[:0] = notes
     return sources
 
@@ -171,16 +180,19 @@ def _load_config(path):
         raise CopyError(str(e))
 
 
-def find_sources(path, findex=None):
+def find_sources(path, findex=None, latest=False):
     """The trimbit files ``path`` stands for, one Source per run: a folder
     with the trimbit files of one run, a run file (.h5) or a trimming
     configuration file (.toml, every gain mode of it).
 
     With ``findex`` every run of that index, whatever its energy, in the
     folder ``path`` and the folders in it, or in the run folders of the
-    configuration file ``path``."""
+    configuration file ``path``. With ``latest`` the run with the highest
+    index at every energy, found in the same places."""
     path = Path(path).expanduser().absolute()
-    if findex is None:
+    if latest and findex is not None:
+        raise CopyError("--latest takes the highest index of every energy, --findex one index: give one of them")
+    if findex is None and not latest:
         if path.is_dir():
             return _folder_sources(path)
         if path.suffix.lower() == ".toml":
@@ -190,14 +202,15 @@ def find_sources(path, findex=None):
             raise CopyError(f"no folder or file {path}")
         return [_run_source(path)]
     if path.is_dir():
-        return _findex_sources([path], findex)
+        return _index_sources([path], findex)
     if path.suffix.lower() == ".toml":
         cfg = _load_config(path)
         folders = list(dict.fromkeys(trimconfig.run_folder(cfg, gain).absolute() for gain in cfg["gains"]))
-        return _findex_sources([f for f in folders if f.is_dir()] or folders, findex)
+        return _index_sources([f for f in folders if f.is_dir()] or folders, findex)
     if not path.exists():
         raise CopyError(f"no folder or file {path}")
-    raise CopyError(f"{path} is one run: with --findex give the folder of the runs or the configuration file")
+    raise CopyError(f"{path} is one run: with {'--latest' if latest else '--findex'} give the folder of the runs"
+                    " or the configuration file")
 
 
 def plan_copy(sources, output, skip=()):
@@ -225,17 +238,18 @@ def plan_copy(sources, output, skip=()):
     return pairs, notes
 
 
-def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=None):
+def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=None, latest=False):
     """Copy the trimbit files of ``source`` (see find_sources) to the
     settings folder ``output`` as <settings>/<energy>eV/trim.sn<serial>,
     leaving out the module numbers ``skip``. A file that is there with other
     contents is only replaced with ``force``; ``dry_run`` only prints what
     would be copied. With ``findex`` the runs of that index at every energy
-    are copied. Returns the (source, destination) pairs."""
+    are copied, with ``latest`` the run with the highest index at every
+    energy. Returns the (source, destination) pairs."""
     output = Path(output).expanduser().absolute()
     if not output.is_dir():
         raise CopyError(f"the destination {output} is not an existing folder")
-    pairs, notes = plan_copy(find_sources(source, findex), output, skip)
+    pairs, notes = plan_copy(find_sources(source, findex, latest), output, skip)
 
     missing = [str(src) for src, _ in pairs if not src.is_file()]
     if missing:

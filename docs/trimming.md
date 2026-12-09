@@ -30,6 +30,14 @@ the folder of the runs (`fpath` or a folder in it) or the configuration file:
 mythencal copytrim /path/to/fpath /path/to/settingspath --findex 10
 ```
 
+With `--latest` in place of the index, the run with the highest index is
+taken at each energy. A run whose trimfile step was not run has no trimbit
+files and is passed over for the next lower index, with a note:
+
+```bash
+mythencal copytrim /path/to/fpath /path/to/settingspath --latest
+```
+
 ## The five steps
 
 A trimming is five steps. The first three and the last each record one scan.

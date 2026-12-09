@@ -9,6 +9,7 @@
     mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
     mythencal copytrim FROM TO       copy the trimbit files to a settings folder, named as slsdet loads them
     mythencal copytrim FROM TO -i 10 the same for every energy trimmed with the index 10
+    mythencal copytrim FROM TO -l    the same for the run with the highest index at every energy
 """
 
 import argparse
@@ -150,7 +151,11 @@ def main(argv=None):
     c.add_argument("destination", help="settings folder of the detector (its settingspath); must exist")
     c.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
                    help="module numbers to leave out")
-    c.add_argument("-i", "--findex", type=int, metavar="INDEX",
+    which = c.add_mutually_exclusive_group()
+    which.add_argument("-l", "--latest", action="store_true",
+                       help="copy the trimbit files of every energy, of the run with the highest index that has"
+                            " them; the source as with --findex")
+    which.add_argument("-i", "--findex", type=int, metavar="INDEX",
                    help="copy the trimbit files of every energy trimmed with this index of the run (findex);"
                         " the source is then the folder of the runs (fpath or a folder in it) or the"
                         " configuration file")
@@ -161,7 +166,7 @@ def main(argv=None):
         from .trimming import copytrim
         try:
             copytrim.copy_trim_files(args.source, args.destination, args.skip, args.force, args.dry_run,
-                                     args.findex)
+                                     args.findex, args.latest)
         except copytrim.CopyError as e:
             raise SystemExit(f"copytrim: {e}")
     elif args.command == "plot":

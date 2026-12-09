@@ -178,3 +178,37 @@ def test_what_cannot_be_copied_with_an_index(trimmed):
     text = run(folder, out, "-i", 5)
     assert "NOTE leaving out standard_defaultGain_6000eV_5: the trimfile step has not been run" in text
     assert copied(out) == ["standard/8000eV/trim.sn0100", "standard/8000eV/trim.sn0101"]
+
+
+@pytest.mark.parametrize("kind", ["fpath", "run folder", "configuration"])
+def test_latest_takes_the_highest_index_of_every_energy(trimmed, kind):
+    config, folder, out = trimmed
+    another_run(folder, "standard_defaultGain_8000eV_12")
+    another_run(folder, "standard_defaultGain_8000eV_7", h5=False)
+    another_run(folder, "standard_defaultGain_6000eV_3")
+    (folder / "standard_defaultGain_8000eV_12.sn0100").write_bytes(b"index 12")
+    source = {"fpath": folder.parent.parent, "run folder": folder, "configuration": config}[kind]
+    text = run(source, out, "--latest")
+    assert copied(out) == [f"standard/{energy}eV/trim.sn{sn:04d}" for energy in (6000, 8000) for sn in SERIALS]
+    assert (out / "standard/8000eV/trim.sn0100").read_bytes() == b"index 12"
+    assert "standard_defaultGain_6000eV_3.sn0101" in text and "copied 4 trimbit file(s)" in text
+    assert "copied 0 trimbit file(s), 4 already there" in run(source, out, "-l")
+
+
+def test_latest_passes_over_a_run_without_trimbit_files(trimmed):
+    config, folder, out = trimmed
+    other = config.with_name("other.toml")
+    other.write_text(write(config.parent, steps=["threshold"]).read_text().replace("findex = 5", "findex = 9"))
+    quiet(cli.trim, str(other))
+    text = run(folder, out, "--latest")
+    assert "NOTE leaving out standard_defaultGain_8000eV_9: the trimfile step has not been run" in text
+    assert f"{NAME}_5.sn0100 ->" in text and len(copied(out)) == 2
+
+    with pytest.raises(SystemExit):                                              # argparse: one of the two
+        run(folder, out, "--latest", "-i", 5)
+    with pytest.raises(copytrim.CopyError, match="give one of them"):
+        copytrim.find_sources(folder, 5, latest=True)
+    with pytest.raises(SystemExit, match="is one run: with --latest give the folder"):
+        run(folder / f"{NAME}_5.h5", out, "--latest")
+    with pytest.raises(SystemExit, match=f"no run in {out}"):
+        run(out, out, "-l")

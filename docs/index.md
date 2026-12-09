@@ -32,6 +32,7 @@ mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chose
 mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
 mythencal copytrim FROM TO       copy the trimbit files to a settings folder
 mythencal copytrim FROM TO -i 10 the same for every energy trimmed with the index 10
+mythencal copytrim FROM TO -l    the same for the run with the highest index at every energy
 ```
 
 ## Where to go next
