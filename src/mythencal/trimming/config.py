@@ -45,7 +45,7 @@ with. The threshold scan is the one that needs the counts, see the example
 configuration.
 
 Each gain mode has a run file of its own,
-<fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5.
+<fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<findex>.h5.
 With "threshold" among the steps a new run is started; without it the steps
 are run on the existing run file, so a step is repeated by commenting out
 the ones before it.
@@ -259,10 +259,8 @@ def scan_settings(cfg, gain=None):
 
 
 def run_name(cfg, gain):
-    """Base file name of the run of one gain mode; the exposure time in it
-    is that of the threshold scan."""
-    return (f"{gain['settings']}_{gain['gain']}_{cfg['energy']:g}eV_{cfg['highvoltage']}V_"
-            f"{int(round(1000 * cfg['exptime']))}ms")
+    """Base file name of the run of one gain mode."""
+    return f"{gain['settings']}_{gain['gain']}_{cfg['energy']:g}eV"
 
 
 def run_folder(cfg, gain):

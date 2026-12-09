@@ -3,7 +3,7 @@ with the names slsdet loads them by (``mythencal copytrim``).
 
 The trimfile step writes, next to the run file,
 
-    <settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.sn<serial>
+    <settings>_<gain>_<energy>eV_<findex>.sn<serial>
 
 and slsdet loads from the folder its ``settingspath`` points to
 
@@ -13,6 +13,9 @@ The settings and the energy are taken from the name of the files. Nothing is
 copied unless every file can be: a file that is missing, two files that go to
 the same place or a file that is there already with other contents stop it
 before the first copy.
+
+With the index of the run (``--findex``) the trimbit files of every energy
+that was trimmed under that index are copied.
 
 This module needs no detector.
 """
@@ -25,13 +28,18 @@ from pathlib import Path
 from . import config as trimconfig
 from .run import TrimRun, missing_run_file
 
-# <settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>
-RUN_NAME = re.compile(r"(?P<settings>[a-z]+)_(?P<gain>[A-Za-z]+)_(?P<energy>[0-9.]+(?:e[+-]?[0-9]+)?)eV_.+_[0-9]+")
+# <settings>_<gain>_<energy>eV_<findex>
+RUN_NAME = re.compile(r"(?P<settings>[a-z]+)_(?P<gain>[A-Za-z]+)_(?P<energy>[0-9.]+(?:e[+-]?[0-9]+)?)eV_(?:.+_)?[0-9]+")
+RUN_INDEX = re.compile(r".+_(?P<findex>[0-9]+)")
 TRIM_FILE = re.compile(r"(?P<base>.+)\.sn(?P<serial>[0-9]+)")
 
 
 class CopyError(ValueError):
     """The trimbit files cannot be copied."""
+
+
+class NoTrimFiles(CopyError):
+    """The trimfile step of a run has not been run."""
 
 
 @dataclass
@@ -49,7 +57,7 @@ def destination_folder(base, output):
     m = RUN_NAME.fullmatch(base)
     if not m:
         raise CopyError(f"cannot tell the settings and the energy from the name {base}: expected"
-                        " <settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>")
+                        " <settings>_<gain>_<energy>eV_<findex>")
     if m["settings"] not in trimconfig.SETTINGS:
         raise CopyError(f"{base}: unknown settings '{m['settings']}', the settings are"
                         f" {', '.join(trimconfig.SETTINGS)}")
@@ -69,7 +77,7 @@ def _run_source(path):
         raise CopyError(f"cannot read {path} as a trimming run file: {e}")
     source = Source(path.stem, path.parent)
     if status == "missing":
-        raise CopyError(f"{path}: the trimfile step has not been run, there are no trimbit files to copy")
+        raise NoTrimFiles(f"{path}: the trimfile step has not been run, there are no trimbit files to copy")
     if status == "stale":
         source.notes.append(f"NOTE {path.name}: the trimbit files are from before an earlier step was run"
                             " again; run the trimfile step to write them anew")
@@ -98,26 +106,98 @@ def _folder_sources(folder):
     return [Source(base, folder, files)]
 
 
-def find_sources(path):
+def _energy(base):
+    return int(round(float(RUN_NAME.fullmatch(base)["energy"])))
+
+
+def _findex_sources(folders, findex):
+    """The trimbit files of every run with the index ``findex`` in
+    ``folders`` and the folders in them, one Source for each settings, gain
+    mode and energy. A run without trimbit files is left out with a note."""
+    found = {}                                          # (folder, base) -> [has run file, trimbit files]
+    for folder in folders:
+        for f in sorted(Path(folder).rglob("*")):
+            m = TRIM_FILE.fullmatch(f.name)
+            base = m["base"] if m else f.stem if f.suffix == ".h5" else None
+            index = base and RUN_NAME.fullmatch(base) and RUN_INDEX.fullmatch(base)
+            if not index or int(index["findex"]) != findex or not f.is_file():
+                continue
+            entry = found.setdefault((f.parent, base), [False, []])
+            if m:
+                entry[1].append((None, int(m["serial"]), f))
+            else:
+                entry[0] = True
+    where = ", ".join(str(folder) for folder in folders)
+    if not found:
+        raise CopyError(f"no run with the index {findex} in {where}")
+
+    groups, notes = {}, []                              # (settings, gain, energy) -> (folder, base) of its runs
+    for folder, base in found:
+        m = RUN_NAME.fullmatch(base)
+        groups.setdefault((m["settings"], m["gain"], _energy(base)), []).append((folder, base))
+    several = [runs for runs in groups.values() if len(runs) > 1]
+    if several:
+        raise CopyError(f"the index {findex} has several runs at one energy: "
+                        + "; ".join(", ".join(base for _, base in runs) for runs in several)
+                        + ". Copy these with the run file (.h5) of the one to take")
+
+    sources = []
+    for key in sorted(groups, key=lambda k: (k[0], k[2], k[1])):
+        for folder, base in groups[key]:
+            has_run, files = found[folder, base]
+            if has_run:
+                try:
+                    sources.append(_run_source(folder / f"{base}.h5"))
+                    continue
+                except NoTrimFiles:
+                    if not files:
+                        notes.append(f"NOTE leaving out {base}: the trimfile step has not been run")
+                        continue
+            sources.append(Source(base, folder, files))
+    if not sources:
+        raise CopyError(f"no run with the index {findex} in {where} has trimbit files: " + "; ".join(notes))
+    sources[0].notes[:0] = notes
+    return sources
+
+
+def _load_config(path):
+    try:
+        return trimconfig.load_config(path)
+    except FileNotFoundError:
+        raise CopyError(f"no configuration file {path}")
+    except (OSError, UnicodeDecodeError) as e:
+        raise CopyError(f"cannot read the configuration file {path}: {getattr(e, 'strerror', None) or e}")
+    except trimconfig.ConfigError as e:
+        raise CopyError(str(e))
+
+
+def find_sources(path, findex=None):
     """The trimbit files ``path`` stands for, one Source per run: a folder
     with the trimbit files of one run, a run file (.h5) or a trimming
-    configuration file (.toml, every gain mode of it)."""
+    configuration file (.toml, every gain mode of it).
+
+    With ``findex`` every run of that index, whatever its energy, in the
+    folder ``path`` and the folders in it, or in the run folders of the
+    configuration file ``path``."""
     path = Path(path).expanduser().absolute()
+    if findex is None:
+        if path.is_dir():
+            return _folder_sources(path)
+        if path.suffix.lower() == ".toml":
+            cfg = _load_config(path)
+            return [_run_source(trimconfig.run_path(cfg, gain)) for gain in cfg["gains"]]
+        if not path.exists():
+            raise CopyError(f"no folder or file {path}")
+        return [_run_source(path)]
     if path.is_dir():
-        return _folder_sources(path)
+        return _findex_sources([path], findex)
     if path.suffix.lower() == ".toml":
-        try:
-            cfg = trimconfig.load_config(path)
-        except FileNotFoundError:
-            raise CopyError(f"no configuration file {path}")
-        except (OSError, UnicodeDecodeError) as e:
-            raise CopyError(f"cannot read the configuration file {path}: {getattr(e, 'strerror', None) or e}")
-        except trimconfig.ConfigError as e:
-            raise CopyError(str(e))
-        return [_run_source(trimconfig.run_path(cfg, gain)) for gain in cfg["gains"]]
+        cfg = _load_config(path)
+        folders = list(dict.fromkeys(trimconfig.run_folder(cfg, gain).absolute() for gain in cfg["gains"]))
+        return _findex_sources([f for f in folders if f.is_dir()] or folders, findex)
     if not path.exists():
         raise CopyError(f"no folder or file {path}")
-    return [_run_source(path)]
+    raise CopyError(f"{path} is one run: with --findex give the folder of the runs or the configuration file")
 
 
 def plan_copy(sources, output, skip=()):
@@ -145,16 +225,17 @@ def plan_copy(sources, output, skip=()):
     return pairs, notes
 
 
-def copy_trim_files(source, output, skip=(), force=False, dry_run=False):
+def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=None):
     """Copy the trimbit files of ``source`` (see find_sources) to the
     settings folder ``output`` as <settings>/<energy>eV/trim.sn<serial>,
     leaving out the module numbers ``skip``. A file that is there with other
     contents is only replaced with ``force``; ``dry_run`` only prints what
-    would be copied. Returns the (source, destination) pairs."""
+    would be copied. With ``findex`` the runs of that index at every energy
+    are copied. Returns the (source, destination) pairs."""
     output = Path(output).expanduser().absolute()
     if not output.is_dir():
         raise CopyError(f"the destination {output} is not an existing folder")
-    pairs, notes = plan_copy(find_sources(source), output, skip)
+    pairs, notes = plan_copy(find_sources(source, findex), output, skip)
 
     missing = [str(src) for src, _ in pairs if not src.is_file()]
     if missing:

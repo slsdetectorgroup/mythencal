@@ -6,7 +6,7 @@ the recorded scan into results. They read everything from the TrimRun and
 write the results back, so a step can be analysed again later, on another
 machine, with other parameters:
 
-    run = TrimRun("standard_defaultGain_8000eV_200V_100ms_103.h5")
+    run = TrimRun("standard_defaultGain_8000eV_103.h5")
     run.set_config(nsigma=4)
     analyze(run, ["threshold"])
 
@@ -579,8 +579,8 @@ def continue_run(cfg, gain, notes=None):
     are added to the list ``notes``, or printed without one."""
     path = trimconfig.run_path(cfg, gain)
     if not path.is_file():
-        raise StepError(f"{missing_run_file(path)}. The file name is made of the settings, gain, energy,"
-                        " highvoltage, exptime and findex of the configuration; to start a new run"
+        raise StepError(f"{missing_run_file(path)}. The file name is made of the settings, gain, energy"
+                        " and findex of the configuration; to start a new run"
                         " 'threshold' must be among the steps")
     run=TrimRun(path)
     old=run.config

@@ -52,7 +52,7 @@ nsigma = 3               # target threshold: median + nsigma rms
 
 # Steps to run. With "threshold" a new run is started. To run steps again,
 # comment out the ones before them: they are then run on the existing run
-# file <settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5.
+# file <settings>_<gain>_<energy>eV_<findex>.h5.
 steps = [
     "threshold",    # threshold scan with trimbits 0 -> target threshold and counts
     "vtrim",        # vtrim scan with trimbits 63    -> vtrim per module

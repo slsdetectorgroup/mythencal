@@ -28,7 +28,7 @@ gain = "defaultGain"
 settings = "standard"
 threshold_scan = [1400, 900, -5]
 '''
-NAME = "standard_defaultGain_8000eV_200V_100ms"
+NAME = "standard_defaultGain_8000eV"
 
 
 def write(tmp_path, steps=STEPS, extra="", tail=""):
@@ -257,7 +257,7 @@ def test_two_gain_modes(tmp_path, det):
     assert runs[1].path.parent.parent.name == "highgain"
     assert runs[0].config["gaincaps"] != runs[1].config["gaincaps"]
     assert [r.config["settings"] for r in runs] == ["STANDARD", "HIGHGAIN"]
-    assert runs[1].config["name"] == "highgain_highestGain_8000eV_200V_100ms"
+    assert runs[1].config["name"] == "highgain_highestGain_8000eV"
 
 
 def test_wrong_arguments(tmp_path):

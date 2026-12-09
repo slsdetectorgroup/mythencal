@@ -109,11 +109,11 @@ def test_what_cannot_be_copied(trimmed, tmp_path):
 
 
 def test_gain_modes_of_one_settings_go_to_the_same_place(tmp_path):
-    a = copytrim.Source("standard_defaultGain_8000eV_200V_100ms_5", tmp_path, [(0, 100, tmp_path / "a.sn0100")])
-    b = copytrim.Source("standard_lowGain_8000eV_200V_100ms_5", tmp_path, [(0, 100, tmp_path / "b.sn0100")])
+    a = copytrim.Source("standard_defaultGain_8000eV_5", tmp_path, [(0, 100, tmp_path / "a.sn0100")])
+    b = copytrim.Source("standard_lowGain_8000eV_5", tmp_path, [(0, 100, tmp_path / "b.sn0100")])
     pairs, _ = copytrim.plan_copy([a, b], tmp_path)
     assert pairs[0][1] == pairs[1][1] == tmp_path / "standard" / "8000eV" / "trim.sn0100"
-    assert copytrim.destination_folder("highgain_highestGain_1.25e+04eV_200V_2000ms_103", "x").parts[1:] == \
+    assert copytrim.destination_folder("highgain_highestGain_1.25e+04eV_103", "x").parts[1:] == \
         ("highgain", "12500eV")
     with pytest.raises(copytrim.CopyError, match="cannot tell the settings"):
         copytrim.destination_folder("trimbits", "x")
@@ -123,3 +123,58 @@ def test_stale_trimbit_files_are_pointed_out(trimmed):
     config, folder, out = trimmed
     quiet(cli.trim, str(write(config.parent, steps=["trimbits"], extra="analyze_only = true")))
     assert "are from before an earlier step was run again" in run(folder, out, "--dry-run")
+
+
+def another_run(folder, name, h5=True):
+    """The run of the fixture once more under another name."""
+    for suffix in ([".h5"] if h5 else []) + [f".sn{sn:04d}" for sn in SERIALS]:
+        shutil.copy(folder / f"{NAME}_5{suffix}", folder / f"{name}{suffix}")
+
+
+@pytest.mark.parametrize("kind", ["fpath", "run folder", "configuration"])
+def test_every_energy_of_an_index(trimmed, kind):
+    config, folder, out = trimmed
+    another_run(folder, "standard_defaultGain_6000eV_5")
+    another_run(folder, "standard_defaultGain_12500eV_5", h5=False)
+    another_run(folder, "standard_defaultGain_9000eV_6")              # another index
+    another_run(folder, "standard_defaultGain_9000eV_15")
+    source = {"fpath": folder.parent.parent, "run folder": folder, "configuration": config}[kind]
+    text = run(source, out, "--findex", 5)
+    assert copied(out) == [f"standard/{energy}eV/trim.sn{sn:04d}" for energy in (12500, 6000, 8000) for sn in SERIALS]
+    assert "copied 6 trimbit file(s)" in text
+    assert "copied 0 trimbit file(s), 6 already there" in run(source, out, "-i", 5)
+
+
+def test_skip_with_an_index(trimmed):
+    config, folder, out = trimmed
+    another_run(folder, "standard_defaultGain_6000eV_5")
+    run(folder, out, "-i", 5, "--skip", 0)
+    assert copied(out) == ["standard/6000eV/trim.sn0101", "standard/8000eV/trim.sn0101"]
+
+
+def test_several_runs_at_one_energy_of_an_index(trimmed):
+    """Run files from when the exposure time was in the name."""
+    config, folder, out = trimmed
+    another_run(folder, "standard_defaultGain_6000eV_200V_100ms_5")
+    another_run(folder, "standard_defaultGain_6000eV_200V_300ms_5")
+    with pytest.raises(SystemExit, match="index 5 has several runs at one energy: standard_defaultGain_6000eV_200V_"
+                                         "100ms_5, standard_defaultGain_6000eV_200V_300ms_5. Copy these with the run"):
+        run(folder, out, "-i", 5)
+    assert copied(out) == []
+    run(folder / "standard_defaultGain_6000eV_200V_300ms_5.h5", out)
+    assert copied(out) == ["standard/6000eV/trim.sn0100", "standard/6000eV/trim.sn0101"]
+
+
+def test_what_cannot_be_copied_with_an_index(trimmed):
+    config, folder, out = trimmed
+    with pytest.raises(SystemExit, match=f"no run with the index 7 in {folder}"):
+        run(folder, out, "-i", 7)
+    with pytest.raises(SystemExit, match="is one run: with --findex give the folder"):
+        run(folder / f"{NAME}_5.h5", out, "-i", 5)
+    # a run that was not trimmed to the end is left out
+    other = config.with_name("other.toml")
+    other.write_text(write(config.parent, steps=["threshold"]).read_text().replace("energy = 8000", "energy = 6000"))
+    quiet(cli.trim, str(other))
+    text = run(folder, out, "-i", 5)
+    assert "NOTE leaving out standard_defaultGain_6000eV_5: the trimfile step has not been run" in text
+    assert copied(out) == ["standard/8000eV/trim.sn0100", "standard/8000eV/trim.sn0101"]

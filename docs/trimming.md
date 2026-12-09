@@ -22,6 +22,14 @@ mythencal plot trim.toml
 mythencal copytrim trim.toml /path/to/settingspath
 ```
 
+After trimming at several energies with the same `findex`, copy the trimbit
+files of all of them at once with the index of the run. The source is then
+the folder of the runs (`fpath` or a folder in it) or the configuration file:
+
+```bash
+mythencal copytrim /path/to/fpath /path/to/settingspath --findex 10
+```
+
 ## The five steps
 
 A trimming is five steps. The first three and the last each record one scan.

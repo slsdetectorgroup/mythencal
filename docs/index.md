@@ -31,6 +31,7 @@ mythencal plot RUN.h5            figures that summarise a trimming run file
 mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
 mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
 mythencal copytrim FROM TO       copy the trimbit files to a settings folder
+mythencal copytrim FROM TO -i 10 the same for every energy trimmed with the index 10
 ```
 
 ## Where to go next

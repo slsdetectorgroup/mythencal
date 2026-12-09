@@ -66,8 +66,7 @@ folder `<settings>/<energy>eV/` from it.
 ### `exptime`
 
 Exposure time in seconds of every step of the threshold scan, and of the
-other scans unless they have their own. It is the exposure time in the file
-names. Must be above 0.
+other scans unless they have their own. Must be above 0.
 
 The threshold scan sets the target of every channel, so it is the scan that
 needs the counts; see
@@ -95,6 +94,8 @@ exptime_verify = 0.1
 
 Index of the run, a whole number: the last part of the file names. A new run
 with the index of an existing one replaces its run file.
+`mythencal copytrim --findex` copies the trimbit files of every energy
+trimmed with one index.
 
 ### `fpath`
 
@@ -334,7 +335,7 @@ Each gain mode has a run file of its own. Its name is made of the
 configuration:
 
 ```text
-<fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<highvoltage>V_<exptime>ms_<findex>.h5
+<fpath>/<settings>/<gain>/<settings>_<gain>_<energy>eV_<findex>.h5
 ```
 
 The trimbit files are written next to it, one per module, with the ending

@@ -8,6 +8,7 @@
     mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
     mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
     mythencal copytrim FROM TO       copy the trimbit files to a settings folder, named as slsdet loads them
+    mythencal copytrim FROM TO -i 10 the same for every energy trimmed with the index 10
 """
 
 import argparse
@@ -110,8 +111,8 @@ def plot_targets(path, save=None):
             file = file.with_name(f"{file.stem}_{trimconfig.run_name(cfg, gain)}{file.suffix}")
         run = trimconfig.run_path(cfg, gain)
         if not run.is_file():
-            raise SystemExit(f"{missing_run_file(run)}. The file name is made of the settings, gain, energy,"
-                             f" highvoltage, exptime and findex in {cfg['source_file']}")
+            raise SystemExit(f"{missing_run_file(run)}. The file name is made of the settings, gain, energy"
+                             f" and findex in {cfg['source_file']}")
         targets.append((run, file))
     return targets
 
@@ -149,13 +150,18 @@ def main(argv=None):
     c.add_argument("destination", help="settings folder of the detector (its settingspath); must exist")
     c.add_argument("--skip", type=int, nargs="+", default=[], metavar="MODULE",
                    help="module numbers to leave out")
+    c.add_argument("-i", "--findex", type=int, metavar="INDEX",
+                   help="copy the trimbit files of every energy trimmed with this index of the run (findex);"
+                        " the source is then the folder of the runs (fpath or a folder in it) or the"
+                        " configuration file")
     c.add_argument("--force", action="store_true", help="replace files that are there with other contents")
     c.add_argument("--dry-run", action="store_true", help="only print what would be copied")
     args = parser.parse_args(argv)
     if args.command == "copytrim":
         from .trimming import copytrim
         try:
-            copytrim.copy_trim_files(args.source, args.destination, args.skip, args.force, args.dry_run)
+            copytrim.copy_trim_files(args.source, args.destination, args.skip, args.force, args.dry_run,
+                                     args.findex)
         except copytrim.CopyError as e:
             raise SystemExit(f"copytrim: {e}")
     elif args.command == "plot":
