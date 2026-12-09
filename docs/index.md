@@ -25,6 +25,7 @@ without it.
 
 ```text
 mythencal trim CONFIG.toml       trim the detector as the file says
+mythencal trim CONFIG.toml -a    no detector: compute the results again from the recorded scans
 mythencal trim --example         print an example configuration file
 mythencal plot RUN.h5            figures that summarise a trimming run file
 mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen

@@ -37,7 +37,7 @@ A trimming is five steps. The first three and the last each record one scan.
 The scans and results of a gain mode go into one HDF5 **run file**. A step
 can be run again on an existing run file by leaving the earlier steps out of
 `steps`, and every step can be analysed again later without the detector
-(`analyze_only = true`). The layout of the file is described in
+(`analyze_only = true` in the file, or `mythencal trim trim.toml -a`). The layout of the file is described in
 [`trimming.run`](reference/trimming/run.md).
 
 ## The configuration file

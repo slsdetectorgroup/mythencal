@@ -1,6 +1,8 @@
 """The ``mythencal`` command.
 
     mythencal trim CONFIG.toml       trim the detector as the file says
+    mythencal trim CONFIG.toml -a    no detector: compute the results again from the recorded scans
+    mythencal trim CONFIG.toml -af   the same, also from scans taken with other settings
     mythencal trim --example         print an example configuration file
     mythencal plot RUN.h5            figures that summarise a trimming run file
     mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
@@ -48,10 +50,14 @@ def load_config(path):
         raise SystemExit(f"Configuration: {e}")
 
 
-def trim(path):
+def trim(path, analyze_only=False, force=False):
     """Run the steps of the configuration file for each of its gain modes;
-    returns the TrimRun of each. See trimming.config for the file."""
+    returns the TrimRun of each. See trimming.config for the file.
+    ``analyze_only`` and ``force`` switch on the keys of these names,
+    whatever the file says; they do not switch them off."""
     cfg = load_config(path)
+    cfg["analyze_only"] = cfg["analyze_only"] or bool(analyze_only)
+    cfg["force"] = cfg["force"] or bool(force)
 
     if not cfg["plot"]:
         import matplotlib
@@ -116,6 +122,12 @@ def main(argv=None):
     p = sub.add_parser("trim", help="trim the detector as a configuration file says")
     p.add_argument("config", nargs="?", help="configuration file (TOML)")
     p.add_argument("--example", action="store_true", help="print an example configuration file")
+    p.add_argument("-a", "--analyze-only", action="store_true",
+                   help="no detector: compute the results again from the recorded scans, as analyze_only = true"
+                        " in the configuration file")
+    p.add_argument("-f", "--force", action="store_true",
+                   help="with --analyze-only: use scans taken with other settings and replace trimbit files, as"
+                        " force = true in the configuration file")
     q = sub.add_parser("plot", help="figures that summarise a trimming run file")
     q.add_argument("run", help="trimming run file (.h5), or the configuration file (.toml) of the trimming:"
                                " the run file of each of its gain modes is shown")
@@ -160,4 +172,4 @@ def main(argv=None):
     elif args.config is None:
         p.error("give a configuration file, or --example for one to start from")
     else:
-        trim(args.config)
+        trim(args.config, analyze_only=args.analyze_only, force=args.force)

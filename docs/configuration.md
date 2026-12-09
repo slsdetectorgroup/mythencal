@@ -252,11 +252,22 @@ steps = ["trimbits", "trimfile", "verify"]
 With `true` no detector is used: the results of the steps are computed again
 from the scans in the run file. Default `false`.
 
+The option `-a` (`--analyze-only`) of `mythencal trim` does the same without
+a change to the file:
+
+```bash
+mythencal trim trim.toml -a
+```
+
 ### `force`
 
 Only with `analyze_only`. Analyse a scan although it was taken with settings
 that no longer match the results of the earlier steps, and replace trimbit
 files that exist with other contents. Default `false`.
+
+The option `-f` (`--force`) of `mythencal trim` does the same: `mythencal
+trim trim.toml -af`. The options switch the two keys on; a `true` in the
+file stays.
 
 ### `write_raw`
 

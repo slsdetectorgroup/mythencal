@@ -28,6 +28,7 @@
     steps = ["threshold", "vtrim", "trimbits", "trimfile", "verify"]
     # analyze_only = true    # no detector: compute again from the recorded scans
     # force = true           # analyse scans although they were taken with other settings
+    #                        # (the options -a and -f of mythencal trim do the same)
     # verbose = true         # print the details of the fits and the timing of the scans too
 
     [chanmask]               # module number = channels left out, single or [first, last) ranges

@@ -221,6 +221,35 @@ def test_changed_settings_when_continuing(tmp_path, det, capsys):
         cli.trim(str(f))
 
 
+def test_analyze_only_and_force_from_the_command_line(tmp_path, det):
+    """-a and -f switch on analyze_only and force of a file that has neither."""
+    run = quiet(cli.trim, str(write(tmp_path)))[0]
+    made = len(det)
+    old = run.read("threshold", "vth")
+    f = write(tmp_path, steps=["threshold"], extra="nsigma = 1")
+    for flag in ("-a", "--analyze-only"):
+        quiet(cli.main, ["trim", str(f), flag])
+        assert len(det) == made                                        # no detector was made
+        assert (run.read("threshold", "vth") < old).all() and run.status("vtrim") == "stale"
+
+    # the vtrim scan was taken at the old threshold: only with force
+    f = write(tmp_path, steps=["vtrim"], extra="nsigma = 1")
+    with pytest.raises(SystemExit, match="acquire the scan again"):
+        quiet(cli.main, ["trim", str(f), "-a"])
+    for flags in (["-af"], ["-a", "-f"], ["--analyze-only", "--force"]):
+        quiet(cli.main, ["trim", str(f), *flags])
+        assert run.status("vtrim") == "done" and len(det) == made
+    # a key that is on in the file stays on
+    f = write(tmp_path, steps=["vtrim"], extra="nsigma = 1\nanalyze_only = true")
+    with pytest.raises(SystemExit, match="acquire the scan again"):
+        quiet(cli.main, ["trim", str(f)])
+    quiet(cli.main, ["trim", str(f), "-f"])
+    assert len(det) == made
+    f = write(tmp_path, steps=["vtrim"], extra="nsigma = 1\nanalyze_only = true\nforce = true")
+    quiet(cli.main, ["trim", str(f)])
+    assert len(det) == made
+
+
 def test_two_gain_modes(tmp_path, det):
     tail = '\n[[gains]]\ngain = "highestGain"\nsettings = "highgain"\nthreshold_scan = [1400, 900, -5]\n'
     runs = quiet(cli.trim, str(write(tmp_path, steps=["threshold"], tail=tail)))
