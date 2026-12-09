@@ -115,8 +115,9 @@ def threshold_sets(before, after):
 def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
     """Fitted threshold of every channel, the modules side by side. With
     ``sigma`` the spread of the threshold inside each module (see ``spread``)
-    is written at the foot of the module, before above after, in room made
-    for it under the points, and the legend is above the axes."""
+    is written at the foot of the module, before above after, and the
+    selected vth (the target threshold) at its top, in room made for them
+    under and above the points, and the legend is above the axes."""
     sets = threshold_sets(before, after)
     chan = np.concatenate([m * NCHAN + np.arange(NCHAN) for m in modules])
     for v, label, color in sets:
@@ -134,14 +135,20 @@ def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
     if sigma:
         size, line = (11, 15) if len(modules) <= 12 else (7, 10)
         lo, hi = ax.get_ylim()
-        ax.set_ylim(lo - 0.14 * (hi - lo), hi)          # room for the two lines of values
+        # room for the two lines of values, and for the vth above the points
+        ax.set_ylim(lo - 0.14 * (hi - lo), hi + 0.08 * (hi - lo))
+        box = dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1)
         for imod in modules:
+            if vth[imod] is not None:
+                ax.annotate(f"vth {vth[imod]}", ((imod + 0.5) * NCHAN, 1), xycoords=ax.get_xaxis_transform(),
+                            xytext=(0, -5), textcoords="offset points", ha="center", va="top", color="k",
+                            fontsize=size, bbox=box)
             for row, (v, label, color) in enumerate(reversed(sets)):
                 fitted = v[imod][v[imod] > 0]
                 ax.annotate(f"σ {spread(fitted):.1f}" if len(fitted) else "σ –", ((imod + 0.5) * NCHAN, 0),
                             xycoords=ax.get_xaxis_transform(), xytext=(0, 5 + row * line),
                             textcoords="offset points", ha="center", va="bottom", color=color, fontsize=size,
-                            bbox=dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1))
+                            bbox=box)
     if sets and sigma:
         ax.legend(markerscale=8, loc="lower left", bbox_to_anchor=(0, 1), ncol=3, frameon=False)
     elif sets:
