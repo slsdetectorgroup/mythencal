@@ -1,9 +1,9 @@
 import zmq
 import numpy as np
 
-# helper function to go from number of bits
-# to numpy data type
 def to_dtype(n_bits):
+    """The unsigned numpy data type of ``n_bits`` (8, 16 or 32) bits per
+    channel; None for another number."""
     if n_bits == 8:
         return np.uint8
     elif n_bits == 16:
