@@ -1,7 +1,7 @@
 # Trimming a detector
 
 Every channel of a Mythen3 module has a slightly different threshold for the
-same DAC setting. Trimming finds, for each module, a common target threshold
+same threshold setting. Trimming finds, for each module, a common target threshold
 and a `vtrim`, and for each channel the trimbit (0 to 63) that moves its
 threshold onto the target.
 
