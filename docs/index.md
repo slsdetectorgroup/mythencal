@@ -1,8 +1,9 @@
 # mythencal
 
-Calibration software for the Mythen3 strip detector. At present it does one
-thing: **trimming**, the equalisation of the thresholds of all channels of a
-module, from a configuration file and with a record of every scan it took.
+Calibration software for the Mythen3 strip detector. It ports the algorithms
+from [mythen3tools](https://github.com/slsdetectorgroup/mythen3tools) and adds 
+configuration files, faster fitting and step-wise runs. Data is saved using
+hdf5, with the counting data compressed with gzip.
 
 !!! warning "Experimental"
 
@@ -11,15 +12,46 @@ module, from a configuration file and with a record of every scan it took.
 
 ## Install
 
-From a checkout of the [repository](https://github.com/slsdetectorgroup/mythencal):
+!!! note
+
+    Packages on PyPI and conda are not yet available. Once they are, they
+    will be the recommended way to install. Until then, use the development
+    installation below.
+
+## Development installation
+
+For working on mythencal (or use non released versions) the easiest way is to 
+make an editable installation with pip. 
+From a checkout of the [repository](https://github.com/slsdetectorgroup/mythencal) run:
 
 ```bash
-pip install -e ".[detector]"
+pip install -e .
 ```
 
-The `detector` extra installs `slsdet`, which is only needed on the machine
-that talks to the detector. Analysing and plotting recorded runs works
-without it.
+Talking to the detector needs a compatible `slsdet` (version 9.2 or later,
+below 11) in the same Python environment; it is not installed with the
+package. Analysing and plotting recorded runs works without it.
+
+## Dependencies
+
+mythencal needs Python 3.12 or later. pip installs these packages with it:
+
+| Package | Used for |
+|---|---|
+| [aare](https://github.com/slsdetectorgroup/aare) | fitting the S-curves of the threshold scans |
+| [numpy](https://numpy.org) and [scipy](https://scipy.org) | array handling, filtering and the S-curve model |
+| [h5py](https://www.h5py.org) | reading and writing the run files |
+| [matplotlib](https://matplotlib.org) and [boost-histogram](https://boost-histogram.readthedocs.io) | the figures |
+| [pyzmq](https://pyzmq.readthedocs.io) | receiving the data stream from the detector receiver |
+| [rich](https://rich.readthedocs.io) | progress bars and the report in the terminal |
+
+Not installed with the package:
+
+- `slsdet`, version 9.2 or later and below 11, to talk to the detector (see
+  above).
+- `pytest` to run the tests: `pip install -e ".[test]"`.
+- `zensical` and `mkdocstrings-python` to build this documentation:
+  `pip install -e ".[docs]"`.
 
 ## The command
 
