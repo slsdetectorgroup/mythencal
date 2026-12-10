@@ -13,13 +13,20 @@ def to_dtype(n_bits):
 
 
 class ZmqReceiver:
+    """Reads the frames of one module from the ZMQ stream of the slsReceiver."""
+
     def __init__(self, endpoint):
+        """Connect to ``endpoint``, for example "tcp://127.0.0.1:30001"."""
         self.endpoint = endpoint
         self.context = zmq.Context()
         self.socket = self.context.socket(zmq.SUB)
         self.connect()
 
     def receive_one_frame(self, verbose=0):
+        """Wait for the next message and return ``(data, header)``.
+
+        ``data`` is None for a message without data (the end of an
+        acquisition) and for an incomplete image."""
         header = self.socket.recv_json()
         if verbose:
             print(header)
@@ -35,13 +42,16 @@ class ZmqReceiver:
 
 
     def disconnect(self):
+        """Disconnect from the endpoint."""
         self.socket.disconnect(self.endpoint)
 
     def connect(self):
+        """Connect to the endpoint and subscribe to all messages."""
         self.socket.connect(self.endpoint)
         self.socket.setsockopt(zmq.SUBSCRIBE, b"")
 
     def close(self):
+        """Disconnect and destroy the ZMQ context."""
         # This can normally be left to the garbage collector
         self.disconnect()
         self.context.destroy()
