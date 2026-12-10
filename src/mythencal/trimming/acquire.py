@@ -60,7 +60,8 @@ def make_receivers(det):
 def scan(det, rx, dac, start, stop, step, progress=True):
     """Step ``dac`` (a dac name, or "trimbits") from start to stop and return
     the counts (nmod, nsteps, nchan) and valid (nmod, nsteps), which is False
-    for a frame that was not received; its counts are zero.
+    for a frame that was not received (incomplete, or not there within the
+    timeout of the receiver); its counts are zero.
 
     Shows a progress bar over the steps (see report.track)."""
     nmod = det.nmod
@@ -85,20 +86,31 @@ def scan(det, rx, dac, start, stop, step, progress=True):
             frames.append([r.receive_one_frame() for r in rx])
     t_loop = time.perf_counter() - t_scan
 
+    def store(i, imod, counts, header):
+        if header is None:
+            print(f"step {i} module {imod}: no frame within the timeout")
+        elif counts is None:
+            print(f"step {i} module {imod}: lost frame")
+        elif header["frameIndex"] < nsteps:
+            data[imod, header["frameIndex"]] = counts
+            valid[imod, header["frameIndex"]] = True
+        else:
+            print(f"step {i} module {imod}: frame {header['frameIndex']} outside the scan", header)
+
     for i, frame in enumerate(frames):
         for imod, (counts, header) in enumerate(frame):
-            fn = header["frameIndex"]
-            if counts is None:
-                print(f"step {i} module {imod}: lost frame")
-            elif fn < nsteps:
-                data[imod, fn] = counts
-                valid[imod, fn] = True
-            else:
-                print(f"step {i} module {imod}: frame {fn} outside the scan", header)
+            store(i, imod, counts, header)
 
     det.stop_receiver()
-    for r in rx:                         # the end-of-acquisition message
-        r.receive_one_frame()
+    # The end-of-acquisition message. A frame that came after its timeout is
+    # still ahead of it in the stream: it is stored, and does not stay behind
+    # for the next scan.
+    for imod, r in enumerate(rx):
+        for _ in range(nsteps + 1):
+            counts, header = r.receive_one_frame()
+            if header is None or not header.get("data", 0):
+                break
+            store("late", imod, counts, header)
     if progress:
         exposure = nsteps * det.exptime
         settle = nsteps * DAC_SETTLE

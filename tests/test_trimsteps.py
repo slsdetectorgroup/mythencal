@@ -196,6 +196,46 @@ def test_lost_frame_is_marked(tmp_path, capsys):
     assert "1 lost frame(s)" in run.summary()
 
 
+class _SlowReceiver:
+    """A receiver whose call number ``at`` times out. The frame it was to
+    return comes with the next call (``late``) or never."""
+
+    def __init__(self, rx, at, late):
+        self.rx, self.at, self.late, self.calls = rx, at, late, 0
+
+    def receive_one_frame(self, verbose=0):
+        self.calls += 1
+        if self.calls == self.at + 1:
+            if not self.late:
+                self.rx.receive_one_frame()
+            return None, None
+        return self.rx.receive_one_frame()
+
+
+def test_frame_after_the_timeout_is_stored(tmp_path, capsys):
+    d, rx = detector(tmp_path)
+    rx[1] = _SlowReceiver(rx[1], 40, late=True)
+    run = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[], []])
+    acquire.run_step(wrap(d), rx, run, "threshold", plot=False)
+    out = capsys.readouterr().out
+    assert "step 40 module 1: no frame within the timeout" in out and "lost and are zero" not in out
+    values, data, valid = run.read_scan("threshold")
+    assert valid.all() and (data[1, 40] > 0).any() and (data[1, -1] > 0).any()
+    assert d._queue == [[], []]                       # the end-of-acquisition messages were taken too
+
+
+def test_frame_that_never_comes_is_marked(tmp_path, capsys):
+    d, rx = detector(tmp_path)
+    rx[1] = _SlowReceiver(rx[1], 40, late=False)
+    run = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[], []])
+    acquire.run_step(wrap(d), rx, run, "threshold", plot=False)
+    out = capsys.readouterr().out
+    assert "no frame within the timeout" in out and "module 1 step 40" in out
+    values, data, valid = run.read_scan("threshold")
+    assert not valid[1, 40] and valid.sum() == valid.size - 1 and (data[1, 40] == 0).all()
+    assert d._queue == [[], []]
+
+
 def test_trimbit_files_without_detector(trimmed, tmp_path):
     run = copy_of(trimmed, tmp_path)
     online = [(tmp_path / f"fake_7.sn{sn:04d}").read_bytes() for sn in (100, 101)]
