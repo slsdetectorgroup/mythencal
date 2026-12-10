@@ -13,6 +13,7 @@ repo_name = "slsdetectorgroup/mythencal"
 nav = [
   { "Home" = "index.md" },
   { "Trimming a detector" = "trimming.md" },
+  { "Trimming in detail" = "trimming-details.md" },
   { "Configuration file" = "configuration.md" },
   { "API reference" = [
     "reference/index.md",

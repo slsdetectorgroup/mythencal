@@ -81,7 +81,8 @@ the exposure of each scan.
   is not taken at all.
 - The **verify scan** does not change the trimming, it only measures it.
 
-!!! note "To be written"
+## The steps in detail
 
-    How the target threshold, the vtrim and the trimbits are chosen, how to
-    read the tables and warnings a trimming prints, and what the figures show.
+How each step takes its scan, how the target threshold, the vtrim and the
+trimbits are chosen, what the warnings mean and what to change when a result
+is not good is described in [Trimming in detail](trimming-details.md).

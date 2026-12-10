@@ -71,6 +71,8 @@ mythencal copytrim FROM TO -l    the same for the run with the highest index at 
 
 - [Trimming a detector](trimming.md): the steps of a trimming, the
   configuration file and what comes out.
+- [Trimming in detail](trimming-details.md): how each step takes its scan,
+  computes its result and can be tuned.
 - [Configuration file](configuration.md): every key of the TOML file.
 - [API reference](reference/index.md): the modules, generated from their
   docstrings.
