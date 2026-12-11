@@ -33,7 +33,7 @@ requirements:
   # those of pyproject.toml. slsdet is left out there and here: the user chooses the version
   run:
     - python >=3.12
-    - aare
+    - aare >=2026.9.30
     - boost-histogram
     - h5py
     - matplotlib-base
