@@ -3,6 +3,7 @@ trimming, single steps run again, and the analysis without detector."""
 import contextlib
 import io
 import shutil
+import warnings
 
 import numpy as np
 import pytest
@@ -317,7 +318,9 @@ def test_trimbit_histograms_leave_out_the_masked_channels(trimmed, tmp_path):
 
     # the figure of the trimbits step
     plt.close("all")
-    with pytest.warns(UserWarning):
+    with warnings.catch_warnings():
+        # Agg warns that it cannot show the figure, except on Linux without a display
+        warnings.simplefilter("ignore", UserWarning)
         quiet(analysis.plot_step, run, "trimbits")
     ax = plt.figure(plt.get_fignums()[-1]).axes[0]
     assert heights(ax)[:NMOD] == [1280 - 100, 1280 - 2]
