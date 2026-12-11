@@ -28,7 +28,7 @@ the buttons (each with its key) and the colour bar. Mouse and keyboard:
 After ``set_fit`` the channel panel also draws the fitted curve of the
 selected channel over the threshold range the fit used, the side bar lists
 every parameter of its fit, and the channels without a fit have a red tick
-on the top edge of the image. The F key and the button "Snap to fit" zoom
+on the top edge of the image; the masked channels have a cyan one. The F key and the button "Snap to fit" zoom
 the channel panel to the fitted curve of the selected channel: the range of
 the scan the fit used and the counts in it, with a margin (the image follows
 in the scan range, its colours and the step panel in the counts; the home
@@ -87,6 +87,7 @@ FIGSIZE = (11.5, 8)
 _BG, _PANEL, _TEXT, _MUTED, _FAINT, _EDGE = "#f4f5f7", "#ffffff", "#1b2230", "#6c7686", "#b4bbc6", "#d3d8e0"
 _ACCENT, _ON_ACCENT, _HOVER, _BUTTON_EDGE, _TRACK = "#2563eb", "#ffffff", "#e4ecfd", "#c8cfda", "#e9ecf1"
 _RED = "#e5484d"
+_MASKED = "#22d3ee"      # the ticks of the masked channels; those of the channels without a fit are red
 _CURSOR = dict(color=_RED, lw=0.9, alpha=0.9)
 _CURVE = dict(color=_ACCENT, lw=0.9)
 _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
@@ -354,6 +355,7 @@ class ThrScanViewer:
         self._masked = np.zeros(ncol, dtype=bool)
         self._nofit = np.array([], dtype=int)      # channels without a fit, in order
         self._ticks = None
+        self._mask_ticks = None                    # ticks of the masked channels
         self._flex_trace = None                    # the inflection points on the image
         self.show_flex = False
         self._fit_rows = []                        # readout of the fit of the selected channel
@@ -692,6 +694,14 @@ class ThrScanViewer:
         for a in button.artists:
             a.set_animated(True)
 
+    def _mark_masked(self, masked):
+        """A small tick on the top edge of the image for every masked
+        channel, like those of the channels without a fit, in another colour."""
+        if self._mask_ticks is not None:
+            self._mask_ticks.remove()
+        self._mask_ticks = self.ax.vlines(np.flatnonzero(masked), 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
+                                          color=_MASKED, lw=0.8)
+
     def set_reached(self, values, levels, target=None, never=None, masked=None):
         """Attach the scan value at which every channel reaches its target
         and the value chosen for every block of channels (module), such as
@@ -700,7 +710,8 @@ class ThrScanViewer:
         ``values`` has one value on the scan axis per channel, ``levels``
         one per block. ``never`` (one bool per channel) are channels that do
         not reach their target in the scan, ``masked`` channels left out on
-        purpose, which are not drawn. ``target`` are the counts per channel
+        purpose: their value is not drawn, they get a cyan tick on the top
+        edge of the image. ``target`` are the counts per channel
         that are to be reached.
 
         On the image the values are white dots; those below the level of
@@ -730,6 +741,7 @@ class ThrScanViewer:
             row.remove()
         never, masked = flags["never"] & ~flags["masked"], flags["masked"]
         values[masked] = np.nan
+        self._mark_masked(masked)
         block = self.chans // self.block
         below = (values < levels[block]) & ~never & ~masked
         ok = ~below & ~never & ~masked
@@ -820,8 +832,8 @@ class ThrScanViewer:
         every fitted channel on the image; ``show_flex`` says whether they
         are shown. The channels without a fit get a red tick on the top
         edge of the image and are the stops of the n / N keys. ``masked``
-        (one bool per channel) are channels left out on purpose: they are
-        not marked.
+        (one bool per channel) are channels left out on purpose: they get a
+        cyan tick and are not among the stops.
 
         For a fit that finds something else than an inflection point,
         ``position`` names the field drawn on the image in place of
@@ -846,6 +858,7 @@ class ThrScanViewer:
             self._ticks.remove()
         self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
                                      color="red", lw=0.8)
+        self._mark_masked(self._masked)
         self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
         if self._flex_trace is not None:
             self._flex_trace.remove()

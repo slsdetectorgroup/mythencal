@@ -275,6 +275,9 @@ def test_channels_without_fit_are_marked_and_stepped_through(data):
     v.set_fit(params, model, masked=masked)
     ticks = sorted(seg[0][0] for seg in v._ticks.get_segments())
     assert ticks == nofit and all(seg[1][1] == 1.0 for seg in v._ticks.get_segments())
+    # the masked channel has a tick of its own, in another colour
+    assert [seg[0][0] for seg in v._mask_ticks.get_segments()] == [2000]
+    assert not np.allclose(v._mask_ticks.get_colors(), v._ticks.get_colors())
 
     # n and N go one channel without a fit at a time, around the ends
     v.select(channel=0, draw=False)
@@ -312,6 +315,7 @@ def test_channels_without_fit_are_marked_and_stepped_through(data):
     params["flex"][3] = 1000.0
     v.set_fit(params, model)
     assert sorted(seg[0][0] for seg in v._ticks.get_segments()) == [4, 700, 1289, 2000]
+    assert len(v._mask_ticks.get_segments()) == 0
 
 
 def test_snap_to_fit(data):
@@ -479,7 +483,8 @@ def test_fit_leaves_the_panels_as_they_are(data):
     v, params = fitted_viewer(data)
     v.set_fit(params, lambda th, p: np.zeros(len(th)))            # attached again
     assert len(v.fig.axes) == 4 and v.ax.get_position().height == pytest.approx(height)
-    assert len(v.ax.collections) == 1                             # the ticks of the channels without a fit, once
+    # the ticks of the channels without a fit and those of the masked channels, once each
+    assert len(v.ax.collections) == 2
 
 
 def test_layout_follows_the_figure_size(data):
@@ -603,6 +608,7 @@ def test_reached_values_and_module_levels(data):
     ok, below, bars = v._reached_marks
     assert list(below.get_xdata()) == [5, 1300] and list(bars.get_xdata()) == [8, 2000]
     assert len(ok.get_xdata()) == NCOL - 6           # the masked channels are not drawn
+    assert [seg[0][0] for seg in v._mask_ticks.get_segments()] == list(np.flatnonzero(masked))   # but marked
     segments = v._level_lines.get_segments()
     assert [list(s[:, 0]) for s in segments] == [[-0.5, 1279.5], [1279.5, 2559.5]]
     assert [s[0, 1] for s in segments] == [1000, 1050]
