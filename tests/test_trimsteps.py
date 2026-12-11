@@ -321,14 +321,18 @@ def test_trimbit_histograms_leave_out_the_masked_channels(trimmed, tmp_path):
         quiet(analysis.plot_step, run, "trimbits")
     ax = plt.figure(plt.get_fignums()[-1]).axes[0]
     assert heights(ax)[:NMOD] == [1280 - 100, 1280 - 2]
-    assert ax.get_xlim() == (0, 64) and ax.xaxis.get_gridlines()[0].get_visible()
+    assert ax.get_xlim() == (-0.5, 63.5) and ax.xaxis.get_gridlines()[0].get_visible()
+    edges = ax.patches[0].get_data().edges                    # the bins are centred on the trimbits
+    assert edges[0] == -0.5 and edges[-1] == 63.5 and len(edges) == 65
     plt.close("all")
 
     # the overview of mythencal plot
     fig = quiet(plot.plot_run, run.path)[0]
     counts = [sum(p.get_height() for p in bars) for bars in fig.axes[3].containers]
     assert counts == [1280 - 100, 1280 - 2]
-    assert fig.axes[3].get_xlim() == (0, 64) and fig.axes[3].xaxis.get_gridlines()[0].get_visible()
+    bars = fig.axes[3].containers[0]
+    assert bars[0].get_x() == -0.5 and bars[-1].get_x() + bars[-1].get_width() == 63.5 and len(bars) == 64
+    assert fig.axes[3].get_xlim() == (-0.5, 63.5) and fig.axes[3].xaxis.get_gridlines()[0].get_visible()
     plt.close("all")
 
 

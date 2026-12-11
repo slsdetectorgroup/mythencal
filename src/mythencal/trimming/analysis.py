@@ -767,13 +767,14 @@ def plot_step(run, step):
         _title(run, step, "trimbit chosen for every channel", fig)
         fig.show()
         fig1, ax1 = plt.subplots(constrained_layout=True)
-        # without the masked channels, those of [chanmask] and those of mask_failed_fits alike
+        # without the masked channels, those of [chanmask] and those of mask_failed_fits alike;
+        # the bins are centred on the trimbits
         from .plot import unmasked
         chanmask = run.chanmask
         for imod in range(len(trimbits)):
-            psc.plot_histogram(ax1, psc.histogram(unmasked(trimbits[imod], chanmask[imod]), 0, 64, 1),
+            psc.plot_histogram(ax1, psc.histogram(unmasked(trimbits[imod], chanmask[imod]), -0.5, 63.5, 1),
                                color=f"C{imod % 10}", label=f"module {imod}")
-        ax1.set_xlim(0, 64)
+        ax1.set_xlim(-0.5, 63.5)
         ax1.grid(True)
         ax1.set_xlabel("Trimbit")
         ax1.set_ylabel("Channels")

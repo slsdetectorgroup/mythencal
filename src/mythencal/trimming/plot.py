@@ -200,11 +200,11 @@ def plot(before, after, vth, trimbits, serials, title, modules, chanmask=None):
     if have:
         cmap = plt.get_cmap("tab20")      # 20 distinct colours, repeats beyond that
         chanmask = [[] for _ in trimbits] if chanmask is None else chanmask
-        ax.hist([unmasked(trimbits[i], chanmask[i]) for i in have], bins=np.arange(65), stacked=True,
+        ax.hist([unmasked(trimbits[i], chanmask[i]) for i in have], bins=np.arange(-0.5, 64), stacked=True,     # centred on the trimbits
                 color=[cmap(i % 20) for i in have],
                 label=[f"{i} ({serials[i]:04d})" for i in have])
         ax.legend(title="Module", fontsize=7, ncol=2)
-    ax.set_xlim(0, 64)
+    ax.set_xlim(-0.5, 63.5)
     ax.grid(True)
     ax.set_axisbelow(True)
     ax.set_xlabel("Trimbit")
