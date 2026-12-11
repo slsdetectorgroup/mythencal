@@ -1,9 +1,12 @@
 # Checks the code with ruff; builds the sdist and the wheel, then runs the tests against the built wheel.
+# The push of a release tag (YYYY.M.MICRO, as 2026.12.0) publishes that sdist and wheel on PyPI.
 name: CI
 on:
   push:
     branches:
       - main
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,7 +29,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # the whole history with the tags: the version is read from them
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: 3.x
@@ -34,6 +40,9 @@ jobs:
       - run: python -m build
       # the metadata is checked the way PyPI checks it on an upload
       - run: twine check --strict dist/*
+      # a release is built as exactly the version of its tag
+      - if: github.ref_type == 'tag'
+        run: ls "dist/mythencal-$GITHUB_REF_NAME.tar.gz" "dist/mythencal-$GITHUB_REF_NAME-py3-none-any.whl"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -59,3 +68,20 @@ jobs:
           path: dist
       - run: pip install "$(echo dist/*.whl)[test]"
       - run: pytest
+  # for a release tag only, and only what was linted and tested. PyPI trusts this workflow
+  # (trusted publishing, set up in the project on PyPI): there is no token
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [lint, build, test]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mythencal/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

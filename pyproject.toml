@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "mythencal"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Experimental calibration software."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,6 +26,11 @@ docs = ["zensical", "mkdocstrings-python"]
 
 [project.scripts]
 mythencal = "mythencal.cli:main"
+
+# the version is the git tag of the release (YYYY.M.MICRO, as 2026.12.0); between releases it
+# is the next one with the number of commits since the tag and the commit: 2026.12.1.dev3+gabc1234
+[tool.hatch.version]
+source = "vcs"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
