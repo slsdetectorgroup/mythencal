@@ -1,8 +1,55 @@
 """The parts of the detector interface that the simulated trimming does not use."""
 
+import importlib.abc
+import sys
+from importlib.resources import files
+
+import pytest
+
 from fakedetector import FakeMythen3, wrap
+from mythencal import cli
 from mythencal.trimming.config import GAINS
-from mythencal.trimming.detector import GAIN_CAPS
+from mythencal.trimming.detector import GAIN_CAPS, Detector, SlsdetError
+
+
+class _NoSlsdet(importlib.abc.MetaPathFinder):
+    """Makes the import of slsdet fail as ``error`` says."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def find_spec(self, name, path, target=None):
+        if name == "slsdet":
+            raise self.error
+
+
+@pytest.fixture
+def no_slsdet(monkeypatch):
+    """An environment without slsdet, whether or not it is installed."""
+    monkeypatch.delitem(sys.modules, "slsdet", raising=False)
+    monkeypatch.setattr(
+        sys, "meta_path", [_NoSlsdet(ModuleNotFoundError("No module named 'slsdet'", name="slsdet"))] + sys.meta_path
+    )
+
+
+def test_a_detector_without_slsdet_says_what_is_missing(no_slsdet):
+    with pytest.raises(SlsdetError, match="needs slsdet.*not installed with mythencal"):
+        Detector()
+    wrap(FakeMythen3(nmod=1))  # a detector that is passed in needs no slsdet
+
+
+def test_slsdet_that_does_not_load_is_not_reported_as_missing(monkeypatch):
+    monkeypatch.delitem(sys.modules, "slsdet", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_NoSlsdet(ImportError("built for another Python"))] + sys.meta_path)
+    with pytest.raises(SlsdetError, match="installed but cannot be imported: built for another Python"):
+        Detector()
+
+
+def test_trim_without_slsdet_stops_with_a_message(no_slsdet, tmp_path):
+    cfg = tmp_path / "trim.toml"
+    cfg.write_text(files("mythencal.trimming").joinpath("example.toml").read_text())
+    with pytest.raises(SystemExit, match="mythencal trim: talking to the detector needs slsdet"):
+        cli.main(["trim", str(cfg)])
 
 
 def test_zmq_endpoints_of_one_and_of_several_modules():

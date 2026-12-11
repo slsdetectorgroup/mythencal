@@ -19,12 +19,36 @@ COUNTER_DAC = ("vth1", "vth2", "vth3")
 PARKED = 2800  # threshold of a counter that is not used
 
 
+class SlsdetError(ImportError):
+    """slsdet, which talks to the detector, cannot be imported."""
+
+
+def import_slsdet():
+    """The slsdet module. It is imported here, when a detector is first
+    needed, and not with the package: slsdet is not installed with mythencal,
+    and analysing and plotting recorded runs works without it."""
+    try:
+        import slsdet
+    except ModuleNotFoundError as e:
+        if e.name != "slsdet":  # slsdet is there, a module it needs is not
+            raise SlsdetError(f"slsdet is installed but cannot be imported: {e}") from e
+        raise SlsdetError(
+            "talking to the detector needs slsdet, the Python module of the slsDetectorPackage"
+            " (version 9.2 or later, below 11), which is not in this Python environment; it is"
+            " not installed with mythencal. Recorded runs can be analysed and plotted without it:"
+            " mythencal trim CONFIG.toml -a, mythencal plot"
+        ) from e
+    except ImportError as e:  # as a build for another Python version
+        raise SlsdetError(f"slsdet is installed but cannot be imported: {e}") from e
+    return slsdet
+
+
 class Detector:
     def __init__(self, det=None, sls=None):
         """``det`` is a slsdet.Mythen3 (a new one by default) and ``sls`` the
         module its enums come from (slsdet by default)."""
         if sls is None:
-            import slsdet as sls
+            sls = import_slsdet()
         self._sls = sls
         self.d = sls.Mythen3() if det is None else det
 

@@ -81,7 +81,10 @@ def trim(path, analyze_only=False, force=False):
         else:
             from .trimming import acquire, detector
 
-            det = detector.Detector()
+            try:
+                det = detector.Detector()
+            except detector.SlsdetError as e:
+                raise SystemExit(f"mythencal trim: {e}") from None
             rx = acquire.make_receivers(det)
             try:
                 for gain in cfg["gains"]:
