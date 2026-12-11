@@ -187,6 +187,7 @@ channel get the median of the others.
 | How far the target lies from the median | [`nsigma`](configuration.md#nsigma) | analysis only |
 | The noise cut | [`nph`](configuration.md#nph) | analysis only |
 | Channels that are left out | [`[chanmask]`](configuration.md#chanmask) | analysis only |
+| Leave out the channels without a fit | [`mask_failed_fits`](configuration.md#mask_failed_fits) | analysis only |
 
 - The scan should reach from the baseline above the edge down into the
   noise, so that the automatic cut finds both. It needs at least 12 points.
@@ -427,7 +428,7 @@ run file. What a change needs:
 | Change | Run again |
 |---|---|
 | `exptime`, `highvoltage`, `vicin`, `settings`, `threshold_scan` | everything, as a new run |
-| `nsigma`, `nph`, `[chanmask]` | `threshold` with `analyze_only`, then the later steps with the detector if the target threshold changed |
+| `nsigma`, `nph`, `[chanmask]`, `mask_failed_fits` | `threshold` with `analyze_only`, then the later steps with the detector if the target threshold changed |
 | `vtrim_scan`, `exptime_vtrim` | `vtrim` and the later steps |
 | `nsigma_vtrim`, `vtrim` | `vtrim` (with `analyze_only` if only `nsigma_vtrim` changed), then the later steps with the detector |
 | `trimbit_step`, `exptime_trimbits` | `trimbits`, `trimfile`, `verify` |

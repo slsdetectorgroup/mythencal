@@ -9,7 +9,7 @@ import pytest
 
 from fakedetector import FakeMythen3, wrap
 from mythencal import cli, fit_scurve as fsc
-from mythencal.trimming import acquire, analysis, plot, trimfile
+from mythencal.trimming import acquire, analysis, plot, report, trimfile
 from mythencal.trimming.run import TrimRun, StepError, STEPS
 
 NMOD = 2
@@ -118,6 +118,41 @@ def test_analysis_from_the_file_reproduces_the_results(trimmed, tmp_path):
     # the trimbit files did not change, so they are written again without complaint
     quiet(analysis.analyze_step, run, "trimfile")
     assert run.status("trimfile") == "done"
+
+
+def test_failed_fits_are_masked_on_request(trimmed, tmp_path, capsys):
+    import h5py
+    run = copy_of(trimmed, tmp_path)
+    dead = [5, 6, 7, 300]
+    with h5py.File(run.path, "a") as f:
+        data = f["threshold/data"][...]
+        data[1][:, dead] = 0                                  # channels without counts: no S-curve to fit
+        f["threshold/data"][...] = data
+    run.set_chanmask([[0, 1], [300]])
+
+    analysis.analyze_step(run, "threshold")                   # without the key they only count as not fitted
+    assert "mask_failed_fits" not in capsys.readouterr().out
+    assert not run.read("threshold", "failed").any() and run.chanmask == [[0, 1], [300]]
+    assert (run.read("threshold", "fit")["flex"][1, dead] == 0).all()
+
+    run.set_config(mask_failed_fits=True)
+    analysis.analyze_step(run, "threshold")
+    out = capsys.readouterr().out
+    nofit = [[int(c) for c in np.flatnonzero(~(m > 0))] for m in run.read("threshold", "fit")["flex"]]
+    assert set(dead) <= set(nofit[1])
+    # the channels without a fit are masked, the mask of the configuration is as it was
+    assert run.chanmask == nofit and run.config_chanmask == [[0, 1], [300]]
+    added = [sorted(set(n) - set(c)) for n, c in zip(nofit, run.config_chanmask)]
+    assert f"{sum(map(len, added))} channels whose fit failed were added to the mask" in out
+    assert f"  1 = {report.chanmask_entry(added[1])}\n" in out
+    table = [line.split() for line in out.splitlines() if line.split()[:1] in (["0"], ["1"]) and "=" not in line]
+    assert [int(row[2]) for row in table] == [len(a) for a in added]       # the table still says they have no fit
+
+    analysis.analyze_step(run, "threshold")                   # again: the same channels, they are fitted anew
+    assert run.chanmask == nofit
+    run.set_config(mask_failed_fits=False)
+    analysis.analyze_step(run, "threshold")
+    assert run.chanmask == [[0, 1], [300]]
 
 
 def test_changed_cut_makes_later_scans_unusable(trimmed, tmp_path):

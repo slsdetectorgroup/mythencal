@@ -336,13 +336,13 @@ def _warn_lost(step, valid):
                              + (" ..." if len(lost) > 10 else ""))
 
 
-def _fit_modules(run, step, nsigma):
+def _fit_modules(run, step, nsigma, chanmask):
     """S-curve fit of every module of a threshold scan: target threshold
-    (nmod), target counts and fit records (nmod, nchan)."""
+    (nmod), target counts and fit records (nmod, nchan). ``chanmask`` has
+    the channels of each module that are left out."""
     cfg = run.config
     values, data, valid = run.read_scan(step)
     _warn_lost(step, valid)
-    chanmask = run.chanmask
     nmod = data.shape[0]
     fsc.sign = bool(cfg["sign"])
     vth = np.zeros(nmod, dtype=np.int32)
@@ -360,9 +360,18 @@ def analyze_threshold(run, force=False):
     if run.has_scan("threshold"):                  # without one the fit says so
         report.out(report.scan_line(f"vth{run.config['counter'] + 1}", run.read("threshold", "values"),
                                     run.attrs("threshold").get("acquired"), run.scan_exptime("threshold")))
-    vth, counts, fit = _fit_modules(run, "threshold", run.config["nsigma"])
-    run.write_results("threshold", vth=vth, counts=counts, fit=fit)
-    report.out(report.threshold_report(run, vth, counts, fit))
+    # the mask of the configuration: the channels this step masked before are fitted again
+    chanmask = run.config_chanmask
+    vth, counts, fit = _fit_modules(run, "threshold", run.config["nsigma"], chanmask)
+    failed = np.zeros(fit.shape, dtype=bool)
+    if run.config["mask_failed_fits"]:
+        failed = ~(fit["flex"] > 0)
+        for imod, channels in enumerate(chanmask):
+            failed[imod, channels] = False
+    run.write_results("threshold", vth=vth, counts=counts, fit=fit, failed=failed)
+    report.out(report.threshold_report(run, vth, counts, fit, chanmask))
+    if run.config["mask_failed_fits"]:
+        report.out(report.masked_fits(failed))
     return vth
 
 
@@ -510,7 +519,7 @@ def analyze_verify(run, force=False):
                                 run.scan_exptime("verify")))
     for name, source in (("vth", "threshold"), ("vtrim", "vtrim"), ("trimbits", "trimbits")):
         _check_used(run, "verify", name, source, force)
-    vth, counts, fit = _fit_modules(run, "verify", 0)
+    vth, counts, fit = _fit_modules(run, "verify", 0, run.chanmask)
     run.write_results("verify", fit=fit)
     report.out(report.verify_report(run, fit))
     return fit
@@ -614,10 +623,11 @@ def continue_run(cfg, gain, notes=None):
             raise StepError(f"{path.name}: the vtrim of the configuration is not the one of the run ("
                             + "; ".join(differ) + "). Run the step vtrim again to change it")
     new=dict(nsigma=float(cfg["nsigma"]), nsigma_vtrim=float(cfg["nsigma_vtrim"]), vtrim=given,
-             fit_trimbits=cfg["fit_trimbits"], nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"])
+             fit_trimbits=cfg["fit_trimbits"], nph=trimconfig.per_module_nph(cfg, nmod), write_raw=cfg["write_raw"],
+             mask_failed_fits=cfg["mask_failed_fits"])
     chanmask=trimconfig.chanmask_lists(cfg, nmod)
     changed={key: (old[key], value) for key, value in new.items() if old[key]!=value}
-    if run.chanmask!=chanmask:
+    if run.config_chanmask!=chanmask:
         changed["chanmask"]=("...", "...")
         run.set_chanmask(chanmask)
     run.set_config(**new)

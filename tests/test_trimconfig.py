@@ -104,6 +104,7 @@ def test_the_example_configuration_is_valid():
     (("-5]", "-5]\nspeed = 3"), "has the keys"),
     (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
     (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
+    (("steps =", "[chanmask]\n0 = [1]\nsteps ="), r"\[chanmask\] holds the key\(s\) \['steps'\].*just before \[\[gains\]\]"),
     (("energy = 8000", "energy = 8000 = 1"), "trim.toml"),
     (("nsigma = 3", "exptime_vtrim = 0"), "exptime_vtrim must be above 0"),
     (("nsigma = 3", 'exptime_verify = "short"'), "must be a number"),
@@ -219,6 +220,25 @@ def test_changed_settings_when_continuing(tmp_path, det, capsys):
     f = write(tmp_path, steps=["vtrim"], extra="nsigma = 1\nanalyze_only = true", tail="\n[chanmask]\n0 = [[0, 4]]\n")
     with pytest.raises(SystemExit, match="acquire the scan again"):
         cli.trim(str(f))
+
+
+def test_mask_failed_fits_from_the_configuration(tmp_path, det, capsys):
+    assert trimconfig.load_config(write(tmp_path))["mask_failed_fits"] is False
+    with pytest.raises(trimconfig.ConfigError, match="mask_failed_fits must be true or false"):
+        trimconfig.load_config(write(tmp_path, extra="mask_failed_fits = 1"))
+
+    cli.trim(str(write(tmp_path, steps=["threshold"], extra="mask_failed_fits = true")))
+    run = acquire.TrimRun(tmp_path / "data" / "standard" / "defaultGain" / f"{NAME}_5.h5")
+    out = capsys.readouterr().out
+    assert run.config["mask_failed_fits"] is True and "mask_failed_fits:" in out
+    failed = run.read("threshold", "failed")
+    np.testing.assert_array_equal(failed, ~(run.read("threshold", "fit")["flex"] > 0))
+    assert run.chanmask == [[int(c) for c in np.flatnonzero(m)] for m in failed]
+
+    # switched off on the existing run: a note, and the threshold step drops the channels
+    cli.trim(str(write(tmp_path, steps=["threshold"], extra="analyze_only = true")))
+    assert "NOTE mask_failed_fits changed from True to False" in capsys.readouterr().out
+    assert run.chanmask == [[], []] and run.config["mask_failed_fits"] is False
 
 
 def test_analyze_only_and_force_from_the_command_line(tmp_path, det):

@@ -6,11 +6,12 @@ The trimming is done in five steps, each with a group of its own in the file:
                  highvoltage, vicin, dr, scan ranges, nsigma, nph, ...; created,
                  version (of this package); source, source_file (the configuration file)
         serials  [nmod]          module serial numbers
-        chanmask [nmod, 1280]    True for channels left out of the analysis
+        chanmask [nmod, 1280]    True for channels left out of the analysis by the configuration
         dacs     [ndac, nmod]    dacs of the detector when the run was created
     /threshold   threshold scan with trimbits 0
         values [nsteps], data [nmod, nsteps, 1280], valid [nmod, nsteps]; attribute exptime
         fit [nmod, 1280] (fit_scurve.FIT_DTYPE), vth [nmod], counts [nmod, 1280]
+        failed [nmod, 1280]  True for channels masked because their fit failed (mask_failed_fits)
     /vtrim       vtrim scan with trimbits 63 at the target threshold
         values, data, valid, vth_used [nmod]
         per_channel [nmod, 1280], vtrim [nmod], fixed [nmod] (True: the vtrim is the one of the
@@ -73,6 +74,7 @@ DEFAULT_CONFIG = dict(
     threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_step=1,
     verify_offset=100, verify_step=None,
     nsigma=3.0, nsigma_vtrim=3.0, vtrim=None, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
+    mask_failed_fits=False,
     write_raw=False,
 )
 
@@ -207,7 +209,19 @@ class TrimRun:
 
     @property
     def chanmask(self):
-        """Masked channels as a list of channel lists, one per module."""
+        """Masked channels as a list of channel lists, one per module: those
+        of the configuration and the ones the threshold step masked because
+        their fit failed (``mask_failed_fits``)."""
+        with h5py.File(self.path, "r") as f:
+            mask = f["config/chanmask"][...]
+            if "threshold/failed" in f:
+                failed = f["threshold/failed"][...]
+                mask[:, :failed.shape[1]] |= failed
+        return [[int(c) for c in np.flatnonzero(m)] for m in mask]
+
+    @property
+    def config_chanmask(self):
+        """The masked channels of the configuration alone, as ``chanmask``."""
         with h5py.File(self.path, "r") as f:
             mask = f["config/chanmask"][...]
         return [[int(c) for c in np.flatnonzero(m)] for m in mask]
@@ -245,6 +259,7 @@ class TrimRun:
             cfg[key] = tuple(cfg[key])
         cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
         cfg["fit_trimbits"] = bool(cfg["fit_trimbits"])
+        cfg["mask_failed_fits"] = bool(cfg.get("mask_failed_fits", DEFAULT_CONFIG["mask_failed_fits"]))
         # not stored: the exposure of the threshold scan, and its step
         for key in STEP_EXPTIME.values():
             cfg.setdefault(key, cfg["exptime"])
@@ -284,7 +299,8 @@ class TrimRun:
                 f["config"].attrs[key] = value
 
     def set_chanmask(self, chanmask):
-        """Replace the masked channels: a list of channel lists, one per module."""
+        """Replace the masked channels of the configuration: a list of channel
+        lists, one per module."""
         with h5py.File(self.path, "a") as f:
             mask = np.zeros(f["config/chanmask"].shape, dtype=bool)
             if len(chanmask) != len(mask):

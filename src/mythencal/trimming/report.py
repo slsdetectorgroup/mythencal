@@ -279,11 +279,43 @@ THRESHOLD_COLUMNS = ("module", "serial", "no fit", "masked", "median", "rms", "p
                      "threshold")
 
 
-def threshold_report(run, vth, counts, fit):
+def threshold_report(run, vth, counts, fit, chanmask=None):
     """The table of step 1 and its warnings, as text; a blank line ends
-    the block."""
-    rows, warnings = threshold_rows(run.serials, run.chanmask, vth, counts, fit)
+    the block. ``chanmask`` are the channels the fit left out, by default
+    the masked channels of the run."""
+    rows, warnings = threshold_rows(run.serials, run.chanmask if chanmask is None else chanmask, vth, counts, fit)
     return _block("threshold", THRESHOLD_COLUMNS, rows, warnings)
+
+
+def chanmask_entry(channels):
+    """Channel numbers as the list of a ``[chanmask]`` line of the
+    configuration file, runs of neighbours as [first, last) ranges:
+    "[3, [10, 13]]"."""
+    channels = sorted(int(c) for c in channels)
+    parts, first = [], 0
+    for i in range(1, len(channels) + 1):
+        if i == len(channels) or channels[i] != channels[i - 1] + 1:
+            a, b = channels[first], channels[i - 1]
+            parts.append(str(a) if a == b else f"[{a}, {b + 1}]")
+            first = i
+    return "[" + ", ".join(parts) + "]"
+
+
+def masked_fits(failed):
+    """The channels that were added to the mask because their S-curve fit
+    failed (``mask_failed_fits``), one line per module that has any, written
+    as the lines of ``[chanmask]`` in the configuration file so that they
+    can be copied there; ``failed`` (nmod, nchan) is True for them. A blank
+    line ends the block."""
+    total = int(failed.sum())
+    if not total:
+        return _lines(["  mask_failed_fits: every fit succeeded, no channel was added to the mask", ""])
+    lines = [f"  mask_failed_fits: {total} channel{'s' if total > 1 else ''} whose fit failed"
+             f" {'were' if total > 1 else 'was'} added to the mask; as lines of [chanmask]:"]
+    for imod, row in enumerate(failed):
+        if row.any():
+            lines.append(f"  {imod} = {chanmask_entry(np.flatnonzero(row))}")
+    return _lines(lines + [""])
 
 
 VTRIM_COLUMNS = ("module", "serial", "threshold", "masked", "never", "median", "rms", "below", "vtrim")

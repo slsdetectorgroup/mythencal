@@ -67,6 +67,11 @@ steps = [
 # plot = false
 # verbose = true         # print the details of the fits and the timing of the scans too
 
+# Mask the channels whose S-curve fit fails in the threshold scan: they are
+# left out of the steps that follow, like the channels of [chanmask], and
+# the threshold step prints which ones they are.
+# mask_failed_fits = true
+
 # Channels left out of the analysis: module number = channels, single or
 # [first, last) ranges. Modules that are not listed have none.
 [chanmask]

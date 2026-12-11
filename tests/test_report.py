@@ -68,6 +68,26 @@ def test_threshold_warnings():
 
 
 
+def test_masked_fits_names_the_channels():
+    assert report.chanmask_entry([12, 3, 10, 11, 700]) == "[3, [10, 13], 700]"
+    assert report.chanmask_entry([]) == "[]"
+    failed = np.zeros((3, NCHAN), dtype=bool)
+    assert "no channel was added to the mask" in report.masked_fits(failed).plain
+    failed[0, [17, 640, 641, 642]] = True
+    failed[2, 1279] = True
+    lines = report.masked_fits(failed).plain.splitlines()
+    assert lines[0] == "  mask_failed_fits: 5 channels whose fit failed were added to the mask; as lines of [chanmask]:"
+    assert lines[1:] == ["  0 = [17, [640, 643]]", "  2 = [1279]"]
+    # the lines are those of the configuration file
+    import tomllib
+    from mythencal.trimming import config as trimconfig
+    cfg = trimconfig.check_config(dict(energy=8000, exptime=0.1, findex=1, fpath="", steps=["threshold"],
+                                       gains=[dict(gain="defaultGain", settings="standard",
+                                                   threshold_scan=[1400, 900, -5])],
+                                       chanmask=tomllib.loads("\n".join(lines[1:]))))
+    assert trimconfig.chanmask_lists(cfg, 3) == [[int(c) for c in np.flatnonzero(m)] for m in failed]
+
+
 def test_details_only_when_verbose(capsys):
     report.set_verbose(False)
     report.detail("timing")

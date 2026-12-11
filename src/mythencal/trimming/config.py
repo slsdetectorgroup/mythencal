@@ -31,6 +31,8 @@
     #                        # (the options -a and -f of mythencal trim do the same)
     # verbose = true         # print the details of the fits and the timing of the scans too
 
+    # mask_failed_fits = true   # mask the channels whose S-curve fit fails in the threshold scan
+
     [chanmask]               # module number = channels left out, single or [first, last) ranges
     # 0 = [[512, 578], 700]
 
@@ -65,7 +67,7 @@ SETTINGS = tuple(SETTINGS_NAME)
 
 REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
 DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, vtrim=None, fit_trimbits=True, nph=None,
-                chanmask={},
+                chanmask={}, mask_failed_fits=False,
                 analyze_only=False, force=False, write_raw=False, plot=True, verbose=False,
                 exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,         # None: exptime
                 vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_step=DEFAULT_CONFIG["trimbit_step"],
@@ -121,6 +123,12 @@ def check_config(raw, source="configuration"):
     if "trimbit_scan" in raw:
         raise ConfigError(f"{source}: the trimbit scan always covers the trimbits from 0 to 63 now; give its step,"
                           " trimbit_step, in place of trimbit_scan = [start, stop, step]")
+    # keys below the [chanmask] header belong to that table in TOML, not to the file
+    strayed = sorted(set(raw["chanmask"]) & known) if isinstance(raw.get("chanmask"), dict) else []
+    if strayed:
+        raise ConfigError(f"{source}: [chanmask] holds the key(s) {strayed}, which are settings of the file and not"
+                          " module numbers: everything below the line [chanmask] belongs to that table. Put"
+                          " [chanmask] after the top-level keys, just before [[gains]]")
     unknown = sorted(set(raw) - known)
     if unknown:
         raise ConfigError(f"{source}: unknown key(s) {unknown}; the keys are {sorted(known)}")
@@ -148,7 +156,7 @@ def check_config(raw, source="configuration"):
             raise ConfigError(f"verify_step must be above 0, got {cfg['verify_step']!r}")
     for key in ("findex", "highvoltage", "vicin"):
         _number(cfg, key, int)
-    for key in ("analyze_only", "force", "write_raw", "plot", "verbose", "fit_trimbits"):
+    for key in ("analyze_only", "force", "write_raw", "plot", "verbose", "fit_trimbits", "mask_failed_fits"):
         if not isinstance(cfg[key], bool):
             raise ConfigError(f"{key} must be true or false, got {cfg[key]!r}")
     if not isinstance(cfg["fpath"], str):

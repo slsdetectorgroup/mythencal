@@ -35,6 +35,7 @@ Top-level keys:
 | [`vtrim`](#vtrim) | integer, list or `"auto"` | from the scan | A fixed vtrim in place of the one from the vtrim scan |
 | [`fit_trimbits`](#fit_trimbits) | true/false | `true` | Trimbit from a fit of the trimbit scan |
 | [`nph`](#nph) | number, list or `"auto"` | automatic | Expected plateau counts for the noise cut of the S-curve fit |
+| [`mask_failed_fits`](#mask_failed_fits) | true/false | `false` | Mask the channels whose S-curve fit fails in the threshold scan |
 | [`steps`](#steps) | list of strings | required | The steps to run |
 | [`analyze_only`](#analyze_only) | true/false | `false` | No detector: compute the results again from the recorded scans |
 | [`force`](#force) | true/false | `false` | With `analyze_only`: use scans taken with other settings, replace trimbit files |
@@ -283,6 +284,30 @@ Show the figures of the steps. Default `true`.
 
 Print the details that only matter when something went wrong: the noise cut
 of the fits and the timing of the scans. Default `false`.
+
+### `mask_failed_fits`
+
+With `true` the channels whose S-curve fit fails in the threshold scan are
+added to the masked channels: the steps that follow leave them out, like the
+channels of [`[chanmask]`](#chanmask). The threshold step prints which
+channels were added, and the tables of the later steps count them as masked.
+Default `false`.
+
+```
+  mask_failed_fits: 5 channels whose fit failed were added to the mask; as lines of [chanmask]:
+  0 = [17, [640, 643]]
+  1 = [1279]
+```
+
+The channels are printed as lines of `[chanmask]`, one per module: copy them
+there to leave the channels out for good. A module that already has a line
+in `[chanmask]` takes the new entries into that line, since a module can
+only be given once.
+
+The channels are found again each time the threshold step is analysed, and
+kept in the run file apart from `[chanmask]`, which stays as it is in the
+configuration file. Switching the key off takes effect when the threshold
+step is analysed again.
 
 ## `[chanmask]`
 
