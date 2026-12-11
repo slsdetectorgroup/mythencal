@@ -1,5 +1,6 @@
 # Checks the code with ruff; builds the sdist and the wheel, then runs the tests against the built wheel.
-# The push of a release tag (YYYY.M.MICRO, as 2026.12.0) publishes that sdist and wheel on PyPI.
+# The conda package is built from that sdist and tested too. The push of a release tag (YYYY.M.MICRO,
+# as 2026.12.0) publishes the sdist and the wheel on PyPI and the conda package on anaconda.org.
 name: CI
 on:
   push:
@@ -68,11 +69,76 @@ jobs:
           path: dist
       - run: pip install "$(echo dist/*.whl)[test]"
       - run: pytest
-  # for a release tag only, and only what was linted and tested. PyPI trusts this workflow
-  # (trusted publishing, set up in the project on PyPI): there is no token
+  # one conda package for every platform and Python (noarch), built from the sdist: conda-recipe/recipe.yaml
+  conda:
+    needs: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # a login shell: the environment of micromamba is active
+        shell: bash -el {0}
+    steps:
+      # the checkout is for the recipe only: the source is the sdist
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: conda-build
+          create-args: -c conda-forge rattler-build
+      # the version is the one of the sdist, without the commit of a build between releases
+      # (2026.12.1.dev3+gabc1234 is 2026.12.1.dev3). The recipe runs its own tests on the package
+      - run: |
+          sdist="$(echo "$PWD"/dist/mythencal-*.tar.gz)"
+          version="$(basename "$sdist" .tar.gz)"
+          version="${version#mythencal-}"
+          MYTHENCAL_SDIST="$sdist" MYTHENCAL_VERSION="${version%%+*}" \
+            rattler-build build -r conda-recipe --output-dir conda-channel -c slsdetectorgroup -c conda-forge
+      # a release is built as exactly the version of its tag
+      - if: github.ref_type == 'tag'
+        run: ls conda-channel/noarch/mythencal-"$GITHUB_REF_NAME"-*.conda
+      # with the index of both folders, the output is a channel to install from
+      - uses: actions/upload-artifact@v7
+        with:
+          name: conda-channel
+          path: |
+            conda-channel/noarch
+            conda-channel/linux-64
+          if-no-files-found: error
+  # the same package on each Python
+  conda-test:
+    needs: conda
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      # the checkout is for the tests only: the package is installed from the channel that was built
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: conda-channel
+          path: conda-channel
+      # the channel that was built is the first: its mythencal is taken, not a released one
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: conda-test
+          create-args: >-
+            -c ${{ github.workspace }}/conda-channel -c slsdetectorgroup -c conda-forge
+            python=${{ matrix.python-version }} mythencal pytest
+      - run: micromamba list mythencal
+      - run: pytest
+  # for a release tag only, and only what was linted and tested, the conda package included. PyPI trusts
+  # this workflow (trusted publishing, set up in the project on PyPI): there is no token
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [lint, build, test]
+    needs: [lint, build, test, conda-test]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -85,3 +151,27 @@ jobs:
           name: dist
           path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
+  # as publish, on the channel slsdetectorgroup of anaconda.org. The token is the secret
+  # ANACONDA_API_KEY of the environment anaconda, with write access to the API
+  publish-conda:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [lint, test, conda, conda-test]
+    runs-on: ubuntu-latest
+    environment:
+      name: anaconda
+      url: https://anaconda.org/slsdetectorgroup/mythencal
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: conda-channel
+          path: conda-channel
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: conda-upload
+          create-args: -c conda-forge rattler-build
+      - run: rattler-build upload anaconda --owner slsdetectorgroup conda-channel/noarch/mythencal-*.conda
+        env:
+          ANACONDA_API_KEY: ${{ secrets.ANACONDA_API_KEY }}

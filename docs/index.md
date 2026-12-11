@@ -12,11 +12,20 @@ hdf5, with the counting data compressed with gzip.
 
 ## Install
 
-!!! note
+With conda, from the channel `slsdetectorgroup`:
 
-    Packages on PyPI and conda are not yet available. Once they are, they
-    will be the recommended way to install. Until then, use the development
-    installation below.
+```bash
+conda install -c slsdetectorgroup -c conda-forge mythencal
+```
+
+One package serves every Python from 3.12 on. It is available where `aare`
+is: Linux (x86-64) and macOS (Apple silicon).
+
+With pip, from PyPI:
+
+```bash
+pip install mythencal
+```
 
 ## Development installation
 
@@ -34,7 +43,7 @@ package. Analysing and plotting recorded runs works without it.
 
 ## Dependencies
 
-mythencal needs Python 3.12 or later. pip installs these packages with it:
+mythencal needs Python 3.12 or later. pip and conda install these packages with it:
 
 | Package | Used for |
 |---|---|

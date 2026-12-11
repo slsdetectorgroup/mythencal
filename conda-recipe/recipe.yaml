@@ -1,0 +1,58 @@
+# The conda package, built with rattler-build from the sdist that the CI has built and tested:
+#
+#   python -m build --sdist
+#   MYTHENCAL_SDIST=$PWD/dist/mythencal-2026.12.0.tar.gz MYTHENCAL_VERSION=2026.12.0 \
+#       rattler-build build -r conda-recipe -c slsdetectorgroup -c conda-forge
+#
+# One package for every platform and every Python from 3.12 on (noarch): there is no compiled code.
+context:
+  version: ${{ env.get("MYTHENCAL_VERSION") }}
+
+package:
+  name: mythencal
+  version: ${{ version }}
+
+# the sdist carries its version (PKG-INFO): there is no git history to read here
+source:
+  path: ${{ env.get("MYTHENCAL_SDIST") }}
+
+build:
+  number: 0
+  noarch: python
+  script: python -m pip install . --no-deps --no-build-isolation -vv
+  python:
+    entry_points:
+      - mythencal = mythencal.cli:main
+
+requirements:
+  host:
+    - python 3.12.*
+    - pip
+    - hatchling
+    - hatch-vcs
+  # those of pyproject.toml. slsdet is left out there and here: the user chooses the version
+  run:
+    - python >=3.12
+    - aare
+    - boost-histogram
+    - h5py
+    - matplotlib-base
+    - numpy
+    - pyzmq
+    - rich
+    - scipy
+
+tests:
+  - python:
+      imports:
+        - mythencal
+        - mythencal.fit_scurve
+        - mythencal.trimming
+      pip_check: false
+  - script:
+      - mythencal --help
+
+about:
+  homepage: https://github.com/slsdetectorgroup/mythencal
+  repository: https://github.com/slsdetectorgroup/mythencal
+  summary: Experimental calibration software.
