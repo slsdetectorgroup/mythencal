@@ -767,13 +767,18 @@ def plot_step(run, step):
         _title(run, step, "trimbit chosen for every channel", fig)
         fig.show()
         fig1, ax1 = plt.subplots(constrained_layout=True)
+        # without the masked channels, those of [chanmask] and those of mask_failed_fits alike
+        from .plot import unmasked
+        chanmask = run.chanmask
         for imod in range(len(trimbits)):
-            psc.plot_histogram(ax1, psc.histogram(trimbits[imod], 0, 64, 1), color=f"C{imod % 10}",
-                               label=f"module {imod}")
+            psc.plot_histogram(ax1, psc.histogram(unmasked(trimbits[imod], chanmask[imod]), 0, 64, 1),
+                               color=f"C{imod % 10}", label=f"module {imod}")
+        ax1.set_xlim(0, 64)
+        ax1.grid(True)
         ax1.set_xlabel("Trimbit")
         ax1.set_ylabel("Channels")
         ax1.legend(fontsize=7, ncol=max(1, len(trimbits) // 8), title="trimbits per module")
-        _title(run, step, "distribution of the trimbits per module", fig1)
+        _title(run, step, "distribution of the trimbits per module, without the masked channels", fig1)
         fig1.show()
     if step == "verify" and run.has(step, "fit") and run.has("threshold", "fit"):
         # the first panel of the figures of ``mythencal plot``

@@ -300,6 +300,38 @@ def test_raw_files_on_request(tmp_path):
     assert d.fwrite == 1 and d.fname == "fake_TB0_c0" and d.findex == 7
 
 
+def test_trimbit_histograms_leave_out_the_masked_channels(trimmed, tmp_path):
+    import h5py
+    import matplotlib.pyplot as plt
+    run = copy_of(trimmed, tmp_path)
+    run.set_chanmask([list(range(100)), []])                  # of the configuration
+    failed = np.zeros((NMOD, 1280), dtype=bool)
+    failed[1, [7, 8]] = True                                  # of mask_failed_fits
+    with h5py.File(run.path, "a") as f:
+        f["threshold/failed"][...] = failed
+    assert [len(c) for c in run.chanmask] == [100, 2]
+
+    def heights(ax):
+        """Channels in the histogram of each module."""
+        return [int(round(p.get_data().values.sum())) for p in ax.patches if hasattr(p, "get_data")]
+
+    # the figure of the trimbits step
+    plt.close("all")
+    with pytest.warns(UserWarning):
+        quiet(analysis.plot_step, run, "trimbits")
+    ax = plt.figure(plt.get_fignums()[-1]).axes[0]
+    assert heights(ax)[:NMOD] == [1280 - 100, 1280 - 2]
+    assert ax.get_xlim() == (0, 64) and ax.xaxis.get_gridlines()[0].get_visible()
+    plt.close("all")
+
+    # the overview of mythencal plot
+    fig = quiet(plot.plot_run, run.path)[0]
+    counts = [sum(p.get_height() for p in bars) for bars in fig.axes[3].containers]
+    assert counts == [1280 - 100, 1280 - 2]
+    assert fig.axes[3].get_xlim() == (0, 64) and fig.axes[3].xaxis.get_gridlines()[0].get_visible()
+    plt.close("all")
+
+
 def test_plot_reads_the_run_file(trimmed, tmp_path):
     run = copy_of(trimmed, tmp_path)
     title, serials, before, after, vth, trimbits = plot.read_run_file(run.path)

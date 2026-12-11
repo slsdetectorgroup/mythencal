@@ -155,8 +155,15 @@ def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
         ax.legend(markerscale=8, loc="lower left", ncol=3)
 
 
-def plot(before, after, vth, trimbits, serials, title, modules):
-    """Figure 1: thresholds, their spread per module and the trimbits."""
+def unmasked(values, channels):
+    """``values`` of one module without those of the masked ``channels``."""
+    return np.delete(np.asarray(values), np.asarray(list(channels), dtype=int))
+
+
+def plot(before, after, vth, trimbits, serials, title, modules, chanmask=None):
+    """Figure 1: thresholds, their spread per module and the trimbits.
+    ``chanmask`` has the masked channels of every module: they are left out
+    of the distribution of the trimbits."""
     import matplotlib.pyplot as plt
     nmod = len(modules)
     names = [f"{i}\n{serials[i]:04d}" for i in modules]
@@ -192,13 +199,17 @@ def plot(before, after, vth, trimbits, serials, title, modules):
     have = [imod for imod in modules if trimbits[imod] is not None]
     if have:
         cmap = plt.get_cmap("tab20")      # 20 distinct colours, repeats beyond that
-        ax.hist([trimbits[i] for i in have], bins=np.arange(-0.5, 64.5), stacked=True,
+        chanmask = [[] for _ in trimbits] if chanmask is None else chanmask
+        ax.hist([unmasked(trimbits[i], chanmask[i]) for i in have], bins=np.arange(65), stacked=True,
                 color=[cmap(i % 20) for i in have],
                 label=[f"{i} ({serials[i]:04d})" for i in have])
         ax.legend(title="Module", fontsize=7, ncol=2)
+    ax.set_xlim(0, 64)
+    ax.grid(True)
+    ax.set_axisbelow(True)
     ax.set_xlabel("Trimbit")
     ax.set_ylabel("Channels")
-    ax.set_title("Trimbit distribution (step 3)")
+    ax.set_title("Trimbit distribution (step 3), without the masked channels")
 
     fig.suptitle(f"Trimming overview: {title}")
     fig.canvas.manager.set_window_title("Trimming overview")
@@ -395,7 +406,7 @@ def plot_run(path, skip=(), save=None, vtrim=None):
             print("no fits after trimming found")
         if all(tb is None for tb in trimbits):
             print("no trimbits found")
-        figures = [("", plot(before, after, vth, trimbits, serials, title, modules)),
+        figures = [("", plot(before, after, vth, trimbits, serials, title, modules, TrimRun(path).chanmask)),
                    ("_modules", plot_modules(before, after, vth, serials, title, modules))]
     if save:
         save = Path(save).expanduser().absolute()
