@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+dev = ["ruff", "pre-commit"]
 docs = ["zensical", "mkdocstrings-python"]
 
 [project.scripts]
@@ -28,3 +29,23 @@ mythencal = "mythencal.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+# the code was written with lines of up to 120 characters
+line-length = 120
+# the test modules import each other by name: first-party imports for the sorting
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # the order of the imports
+    "UP",   # syntax that the oldest supported Python has made obsolete
+    "B",    # bugbear: likely bugs
+    "NPY",  # NumPy: deprecated and legacy calls
+]
+ignore = [
+    "E501",  # the length of the lines is left to the formatter
+    "B905",  # zip() without strict=: the lengths are equal by construction
+]

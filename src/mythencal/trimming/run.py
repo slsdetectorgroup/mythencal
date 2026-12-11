@@ -68,19 +68,37 @@ SCAN_DATASETS = ("values", "data", "valid")
 # step of the threshold scan). The trimbit scan covers 0 to 63 in steps of
 # trimbit_step, see trimbit_scan.
 DEFAULT_CONFIG = dict(
-    name="", findex=0, counter=0,
-    gaincaps=0, settings="STANDARD", exptime=0.1, highvoltage=200, vicin=1500, dr=32,
-    exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,
-    threshold_scan=(1400, 900, -5), vtrim_scan=(0, 2800, 20), trimbit_step=1,
-    verify_offset=100, verify_step=None,
-    nsigma=3.0, nsigma_vtrim=3.0, vtrim=None, fit_trimbits=True, nph=None, flex0=1500.0, sign=True,
+    name="",
+    findex=0,
+    counter=0,
+    gaincaps=0,
+    settings="STANDARD",
+    exptime=0.1,
+    highvoltage=200,
+    vicin=1500,
+    dr=32,
+    exptime_vtrim=None,
+    exptime_trimbits=None,
+    exptime_verify=None,
+    threshold_scan=(1400, 900, -5),
+    vtrim_scan=(0, 2800, 20),
+    trimbit_step=1,
+    verify_offset=100,
+    verify_step=None,
+    nsigma=3.0,
+    nsigma_vtrim=3.0,
+    vtrim=None,
+    fit_trimbits=True,
+    nph=None,
+    flex0=1500.0,
+    sign=True,
     mask_failed_fits=False,
     write_raw=False,
 )
 
 
 MAX_TRIMBIT = 63
-MAX_TRIMBIT_STEP = 8         # coarser, the fit of the trimbit scan has too few points around the target
+MAX_TRIMBIT_STEP = 8  # coarser, the fit of the trimbit scan has too few points around the target
 STEP_EXPTIME = {"vtrim": "exptime_vtrim", "trimbits": "exptime_trimbits", "verify": "exptime_verify"}
 # keys that are not stored when they are None: the value then follows another key
 FOLLOWING = (*STEP_EXPTIME.values(), "verify_step")
@@ -121,8 +139,9 @@ def trimbit_scan(cfg):
 def exposure_text(cfg):
     """The exposure time of the scans as text, naming the ones that differ
     from that of the threshold scan."""
-    other = [f"{step} {step_exptime(cfg, step):g} s" for step in STEP_EXPTIME
-             if step_exptime(cfg, step) != cfg["exptime"]]
+    other = [
+        f"{step} {step_exptime(cfg, step):g} s" for step in STEP_EXPTIME if step_exptime(cfg, step) != cfg["exptime"]
+    ]
     return f"{cfg['exptime']:g} s" + (f" ({', '.join(other)})" if other else "")
 
 
@@ -216,7 +235,7 @@ class TrimRun:
             mask = f["config/chanmask"][...]
             if "threshold/failed" in f:
                 failed = f["threshold/failed"][...]
-                mask[:, :failed.shape[1]] |= failed
+                mask[:, : failed.shape[1]] |= failed
         return [[int(c) for c in np.flatnonzero(m)] for m in mask]
 
     @property
@@ -257,7 +276,7 @@ class TrimRun:
             cfg[key] = [None if np.isnan(v) else kind(v) for v in values]
         for key in ("threshold_scan", "vtrim_scan"):
             cfg[key] = tuple(cfg[key])
-        cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])     # a run file from before the key
+        cfg.setdefault("fit_trimbits", DEFAULT_CONFIG["fit_trimbits"])  # a run file from before the key
         cfg["fit_trimbits"] = bool(cfg["fit_trimbits"])
         cfg["mask_failed_fits"] = bool(cfg.get("mask_failed_fits", DEFAULT_CONFIG["mask_failed_fits"]))
         # not stored: the exposure of the threshold scan, and its step
@@ -284,13 +303,16 @@ class TrimRun:
                     if value is None or np.isscalar(value):
                         value = [value] * nmod
                     if len(value) != nmod:
-                        raise ValueError(f"{key} has {len(value)} entries for {nmod} modules; give one per"
-                                         f" module, a single number, or {PER_MODULE[key]}")
+                        raise ValueError(
+                            f"{key} has {len(value)} entries for {nmod} modules; give one per"
+                            f" module, a single number, or {PER_MODULE[key]}"
+                        )
                     value = np.array([np.nan if v is None else float(v) for v in value])
                 elif key == "trimbit_step":
                     if not 1 <= value <= MAX_TRIMBIT_STEP or int(value) != value:
-                        raise ValueError(f"trimbit_step must be a whole number from 1 to {MAX_TRIMBIT_STEP},"
-                                         f" got {value}")
+                        raise ValueError(
+                            f"trimbit_step must be a whole number from 1 to {MAX_TRIMBIT_STEP}, got {value}"
+                        )
                     value = int(value)
                 elif key in ("threshold_scan", "vtrim_scan"):
                     value = np.asarray(value)
@@ -342,8 +364,11 @@ class TrimRun:
         datasets ``names``)."""
         status = self.status(step)
         if status != "done":
-            reason = {"missing": "has not been run", "acquired": "has a scan but no results",
-                      "stale": "has results from before an earlier step was run again"}[status]
+            reason = {
+                "missing": "has not been run",
+                "acquired": "has a scan but no results",
+                "stale": "has results from before an earlier step was run again",
+            }[status]
             raise StepError(f"step '{step}' {reason}; run it first")
         for name in names:
             if not self.has(step, name):
@@ -356,7 +381,7 @@ class TrimRun:
 
     @staticmethod
     def _mark_later_stale(f, step):
-        for later in STEPS[STEPS.index(step) + 1:]:
+        for later in STEPS[STEPS.index(step) + 1 :]:
             if later in f and f[later].attrs.get("status") == "done":
                 f[later].attrs["status"] = "stale"
 
@@ -413,8 +438,9 @@ class TrimRun:
         if own == threshold:
             return 1.0
         if threshold <= 0:
-            raise StepError(f"the threshold scan has no exposure time to scale its counts to the {own:g} s of"
-                            f" the {step} scan")
+            raise StepError(
+                f"the threshold scan has no exposure time to scale its counts to the {own:g} s of the {step} scan"
+            )
         return own / threshold
 
     def read_scan(self, step):
@@ -466,9 +492,11 @@ class TrimRun:
     def summary(self):
         """Text with the state of every step, one line each."""
         cfg = self.config
-        lines = [f"{self.path}",
-                 f"  {cfg['name']} index {cfg['findex']}, {self.nmod} module(s), counter {cfg['counter']},"
-                 f" exposure {exposure_text(cfg)}"]
+        lines = [
+            f"{self.path}",
+            f"  {cfg['name']} index {cfg['findex']}, {self.nmod} module(s), counter {cfg['counter']},"
+            f" exposure {exposure_text(cfg)}",
+        ]
         with h5py.File(self.path, "r") as f:
             for step in STEPS:
                 if step not in f:
@@ -479,8 +507,10 @@ class TrimRun:
                 if "data" in g:
                     lost = int((~g["valid"][...]).sum())
                     v = g["values"]
-                    parts.append(f"scan {v[0]:g}..{v[-1]:g} in {len(v)} steps ({g.attrs.get('acquired', '?')})"
-                                 + (f", {lost} lost frame(s)" if lost else ""))
+                    parts.append(
+                        f"scan {v[0]:g}..{v[-1]:g} in {len(v)} steps ({g.attrs.get('acquired', '?')})"
+                        + (f", {lost} lost frame(s)" if lost else "")
+                    )
                 for name in ("vth", "vtrim"):
                     if name in g:
                         parts.append(f"{name} {g[name][...].tolist()}")
@@ -490,7 +520,9 @@ class TrimRun:
                     flex = g["fit"]["flex"]
                     good = flex > 0
                     if good.any():
-                        parts.append(f"threshold median {np.median(flex[good]):.1f} rms {flex[good].std():.1f}"
-                                     f" ({int(good.sum())} of {flex.size} channels)")
+                        parts.append(
+                            f"threshold median {np.median(flex[good]):.1f} rms {flex[good].std():.1f}"
+                            f" ({int(good.sum())} of {flex.size} channels)"
+                        )
                 lines.append(f"  {step:10s} " + "; ".join(parts))
         return "\n".join(lines)

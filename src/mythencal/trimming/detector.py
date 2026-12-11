@@ -16,7 +16,7 @@ GAIN_CAPS = {
     "lowestGain": ("M3_C15pre", "M3_C50sh"),
 }
 COUNTER_DAC = ("vth1", "vth2", "vth3")
-PARKED = 2800       # threshold of a counter that is not used
+PARKED = 2800  # threshold of a counter that is not used
 
 
 class Detector:
@@ -67,15 +67,23 @@ class Detector:
 
     def state(self):
         """The settings a run file records, as they are on the detector."""
-        def one(value):          # a property that is the same for all modules
+
+        def one(value):  # a property that is the same for all modules
             try:
                 return value[0]
             except (TypeError, IndexError):
                 return value
+
         settings = one(self.d.settings)
-        return dict(gaincaps=self.gaincaps, settings=str(getattr(settings, "name", settings)).split(".")[-1],
-                    exptime=self.exptime, highvoltage=int(one(self.d.highvoltage)),
-                    vicin=int(self.d.dacs.vicin[0]), dr=self.dr, findex=self.findex)
+        return dict(
+            gaincaps=self.gaincaps,
+            settings=str(getattr(settings, "name", settings)).split(".")[-1],
+            exptime=self.exptime,
+            highvoltage=int(one(self.d.highvoltage)),
+            vicin=int(self.d.dacs.vicin[0]),
+            dr=self.dr,
+            findex=self.findex,
+        )
 
     # ------------------------------------------------------------- settings
     def gain_caps(self, gain):

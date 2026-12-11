@@ -68,10 +68,10 @@ The viewer can be filled while a scan is running::
 import re
 from contextlib import contextmanager
 
-import numpy as np
 import boost_histogram as bh
 import matplotlib
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib import font_manager
 from matplotlib.backend_bases import MouseButton
 from matplotlib.backend_tools import Cursors
@@ -80,24 +80,31 @@ from matplotlib.patches import FancyBboxPatch
 from matplotlib.ticker import MaxNLocator
 
 BLOCK = 1280  # channels per counter and module
-SIDE_WIDTH = 2.6                             # inches, the side bar
+SIDE_WIDTH = 2.6  # inches, the side bar
 FIGSIZE = (11.5, 8)
 
 # colours of the figure
 _BG, _PANEL, _TEXT, _MUTED, _FAINT, _EDGE = "#f4f5f7", "#ffffff", "#1b2230", "#6c7686", "#b4bbc6", "#d3d8e0"
 _ACCENT, _ON_ACCENT, _HOVER, _BUTTON_EDGE, _TRACK = "#2563eb", "#ffffff", "#e4ecfd", "#c8cfda", "#e9ecf1"
 _RED = "#e5484d"
-_MASKED = "#22d3ee"      # the ticks of the masked channels; those of the channels without a fit are red
+_MASKED = "#22d3ee"  # the ticks of the masked channels; those of the channels without a fit are red
 _CURSOR = dict(color=_RED, lw=0.9, alpha=0.9)
 _CURVE = dict(color=_ACCENT, lw=0.9)
 _POINTS = dict(color=_ACCENT, linestyle="none", marker="o", markersize=2.6, markeredgewidth=0)
 _FIT = dict(color="#f08c00", lw=1.4)
-SNAP_MARGIN = 0.08       # margin around the fit that "Snap to fit" leaves, as a fraction of its range
+SNAP_MARGIN = 0.08  # margin around the fit that "Snap to fit" leaves, as a fraction of its range
 _CHOSEN = "#f08c00"
-_TRACE = dict(color="white", alpha=0.5, linestyle="none", marker="o", markersize=1.6,     # the image shows through
-              markeredgewidth=0)
-_RING = dict(linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN,
-             markeredgewidth=1.6)
+_TRACE = dict(
+    color="white",
+    alpha=0.5,
+    linestyle="none",
+    marker="o",
+    markersize=1.6,  # the image shows through
+    markeredgewidth=0,
+)
+_RING = dict(
+    linestyle="none", marker="o", markersize=9, markerfacecolor="none", markeredgecolor=_CHOSEN, markeredgewidth=1.6
+)
 _ROUND = "round,pad=0,rounding_size=0.07"
 
 
@@ -123,7 +130,7 @@ class _Blit:
         self.artists = list(artists)
         self._bg = self._bg_chrome = None
         self._defer = 0
-        self._pending = None            # None, "live" or "chrome"
+        self._pending = None  # None, "live" or "chrome"
         self._timer = canvas.new_timer(interval=1)
         self._timer.single_shot = True
         self._timer.add_callback(self._render_pending)
@@ -233,14 +240,30 @@ class _Stepper:
 
     def __init__(self, viewer, back, forward):
         fig = viewer.fig
-        self.track = FancyBboxPatch((0, 0), 1, 1, boxstyle=_ROUND, transform=fig.dpi_scale_trans, lw=0.8,
-                                    facecolor=_TRACK, edgecolor=_BUTTON_EDGE)
+        self.track = FancyBboxPatch(
+            (0, 0),
+            1,
+            1,
+            boxstyle=_ROUND,
+            transform=fig.dpi_scale_trans,
+            lw=0.8,
+            facecolor=_TRACK,
+            edgecolor=_BUTTON_EDGE,
+        )
         fig.add_artist(self.track)
         self.back = _Button(viewer, "‹", back, flat=True, size=13)
         self.forward = _Button(viewer, "›", forward, flat=True, size=13)
         self.buttons = [self.back, self.forward]
-        self.text = fig.text(0, 0, "", transform=fig.dpi_scale_trans, ha="center", va="center_baseline",
-                             fontsize=9, fontfamily=viewer.font)
+        self.text = fig.text(
+            0,
+            0,
+            "",
+            transform=fig.dpi_scale_trans,
+            ha="center",
+            va="center_baseline",
+            fontsize=9,
+            fontfamily=viewer.font,
+        )
 
     def place(self, x, y, w, h):
         self.track.set_bounds(x, y, w, h)
@@ -288,8 +311,13 @@ def _ascending(data, thr):
     return data, thr, False
 
 
-_TAKEN_KEYS = (("left", "keymap.back"), ("right", "keymap.forward"),
-               ("l", "keymap.yscale"), ("k", "keymap.xscale"), ("L", "keymap.xscale"))
+_TAKEN_KEYS = (
+    ("left", "keymap.back"),
+    ("right", "keymap.forward"),
+    ("l", "keymap.yscale"),
+    ("k", "keymap.xscale"),
+    ("L", "keymap.xscale"),
+)
 
 
 def _free_keys():
@@ -326,9 +354,21 @@ class ThrScanViewer:
         Start with counts on a log scale.
     """
 
-    def __init__(self, data, smin, smax, sstep, *, vmax=None, cmap="viridis",
-                 block=BLOCK, figsize=FIGSIZE, ylabel="Threshold", title=None,
-                 log=False):
+    def __init__(
+        self,
+        data,
+        smin,
+        smax,
+        sstep,
+        *,
+        vmax=None,
+        cmap="viridis",
+        block=BLOCK,
+        figsize=FIGSIZE,
+        ylabel="Threshold",
+        title=None,
+        log=False,
+    ):
         data = np.asarray(data)
         if data.ndim != 2:
             raise ValueError(f"expected a 2D array (steps, channels), got shape {data.shape}")
@@ -347,28 +387,28 @@ class ThrScanViewer:
         self.channel = ncol // 2
         self.row = nrow // 2
         self.vmin = 0.0
-        self._clim_home = None       # colour limits from before "Snap to fit", which "Reset range" goes back to
+        self._clim_home = None  # colour limits from before "Snap to fit", which "Reset range" goes back to
         self.vmax = float(vmax) if vmax is not None else self._default_vmax()
         self.log = False
         self._fit = None
         self._fit_model = None
         self._masked = np.zeros(ncol, dtype=bool)
-        self._nofit = np.array([], dtype=int)      # channels without a fit, in order
+        self._nofit = np.array([], dtype=int)  # channels without a fit, in order
         self._ticks = None
-        self._mask_ticks = None                    # ticks of the masked channels
-        self._flex_trace = None                    # the inflection points on the image
+        self._mask_ticks = None  # ticks of the masked channels
+        self._flex_trace = None  # the inflection points on the image
         self.show_flex = False
-        self._fit_rows = []                        # readout of the fit of the selected channel
-        self._chosen = None                        # scan value chosen for every channel
+        self._fit_rows = []  # readout of the fit of the selected channel
+        self._chosen = None  # scan value chosen for every channel
         self._chosen_target = self._chosen_cut = None
-        self._chosen_trace = None                  # the chosen values on the image
-        self._chosen_lines = []                    # what follows the selected channel
+        self._chosen_trace = None  # the chosen values on the image
+        self._chosen_lines = []  # what follows the selected channel
         self._chosen_rows = []
         self.show_chosen = False
-        self._reached = None                       # scan value at which every channel reaches its target
+        self._reached = None  # scan value at which every channel reaches its target
         self._reached_static, self._reached_lines, self._reached_rows = [], [], []
         self.show_reached = self.show_levels = True
-        self._hover = None                         # the button under the mouse
+        self._hover = None  # the button under the mouse
         self._dragging = False
         if self.vmax <= self.vmin:
             raise ValueError("vmax must be positive")
@@ -400,17 +440,23 @@ class ThrScanViewer:
     def _build(self, cmap, block, figsize, title):
         self.font = _font()
         fig = self.fig = plt.figure(figsize=figsize, facecolor=_BG)
-        ax = self.ax = fig.add_axes([0.5, 0.4, 0.4, 0.4])                 # all placed by _layout
-        axc = self.axc = fig.add_axes([0.3, 0.4, 0.2, 0.4], sharey=ax)    # counts vs step, one channel
-        axt = self.axt = fig.add_axes([0.5, 0.1, 0.4, 0.3], sharex=ax)    # counts vs channel, one step
+        ax = self.ax = fig.add_axes([0.5, 0.4, 0.4, 0.4])  # all placed by _layout
+        axc = self.axc = fig.add_axes([0.3, 0.4, 0.2, 0.4], sharey=ax)  # counts vs step, one channel
+        axt = self.axt = fig.add_axes([0.5, 0.1, 0.4, 0.3], sharex=ax)  # counts vs channel, one step
         cax = self.cax = fig.add_axes([0.05, 0.1, 0.2, 0.02])
 
         half = self.step / 2
         self._xfull = (-0.5, self.ncol - 0.5)
         self._yfull = (self.thr[0] - half, self.thr[-1] + half)
-        self.im = ax.imshow(self.data, aspect="auto", origin="lower", cmap=cmap,
-                            extent=self._xfull + self._yfull,
-                            vmin=self.vmin, vmax=self.vmax)
+        self.im = ax.imshow(
+            self.data,
+            aspect="auto",
+            origin="lower",
+            cmap=cmap,
+            extent=self._xfull + self._yfull,
+            vmin=self.vmin,
+            vmax=self.vmax,
+        )
         for b in range(block, self.ncol, block):
             ax.axvline(b - 0.5, color="w", lw=0.5, alpha=0.4)
         for a in (ax, axc, axt):
@@ -439,8 +485,7 @@ class ThrScanViewer:
         self._hline = ax.axhline(y0, **_CURSOR)
         self._mark_c = axc.axhline(y0, **_CURSOR)
         self._mark_t = axt.axvline(self.channel, **_CURSOR)
-        self._lines = [self._line_c, self._line_fit, self._line_t, self._vline, self._hline,
-                       self._mark_c, self._mark_t]
+        self._lines = [self._line_c, self._line_fit, self._line_t, self._vline, self._hline, self._mark_c, self._mark_t]
 
         ax.set_xlim(*self._xfull)
         ax.set_ylim(*self._yfull)
@@ -469,27 +514,43 @@ class ThrScanViewer:
         """The side bar: title, readout, buttons; the colour bar is its foot."""
         fig = self.fig
         text = dict(transform=fig.dpi_scale_trans, fontfamily=self.font)
-        self._side = FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.1",
-                                    transform=fig.dpi_scale_trans, facecolor=_PANEL, edgecolor=_EDGE, lw=0.8,
-                                    zorder=-1)                             # under the colour bar
+        self._side = FancyBboxPatch(
+            (0, 0),
+            1,
+            1,
+            boxstyle="round,pad=0,rounding_size=0.1",
+            transform=fig.dpi_scale_trans,
+            facecolor=_PANEL,
+            edgecolor=_EDGE,
+            lw=0.8,
+            zorder=-1,
+        )  # under the colour bar
         fig.add_artist(self._side)
         first, _, rest = (title or "").partition("\n")
-        self._title = fig.text(0, 0, first, color=_TEXT, fontsize=10.5, fontweight="bold", va="top",
-                               linespacing=1.3, **text)
+        self._title = fig.text(
+            0, 0, first, color=_TEXT, fontsize=10.5, fontweight="bold", va="top", linespacing=1.3, **text
+        )
         self._subtitle = fig.text(0, 0, rest, color=_MUTED, fontsize=8.5, va="top", linespacing=1.3, **text)
         for t in (self._title, self._subtitle):
             self._wrap(t, SIDE_WIDTH - 0.4)
-        self._heads = {name: fig.text(0, 0, name.upper(), color=_MUTED, fontsize=6.5, fontweight="bold",
-                                      va="center_baseline", **text)
-                       for name in ("Selection", "Fit", "Chosen", "View", "Jump to")}
+        self._heads = {
+            name: fig.text(
+                0, 0, name.upper(), color=_MUTED, fontsize=6.5, fontweight="bold", va="center_baseline", **text
+            )
+            for name in ("Selection", "Fit", "Chosen", "View", "Jump to")
+        }
         for name in ("Fit", "Chosen"):
             self._heads[name].set_visible(False)
         self._rows = [_Row(self, name) for name in ("Channel", "Module / channel", self.ylabel, "Counts")]
-        self.buttons = {"log": _Button(self, "Log scale", lambda: self.set_log(not self.log), hint="L"),
-                        "fit": _Button(self, "Fit panels to curves", self.fit_panels, hint="A"),
-                        "reset": _Button(self, "Reset range", self.reset_range, hint="Shift A")}
-        self.steppers = {"nofit": _Stepper(self, lambda: self._step_nofit(-1), lambda: self._step_nofit(1)),
-                         "module": _Stepper(self, lambda: self._step_module(-1), lambda: self._step_module(1))}
+        self.buttons = {
+            "log": _Button(self, "Log scale", lambda: self.set_log(not self.log), hint="L"),
+            "fit": _Button(self, "Fit panels to curves", self.fit_panels, hint="A"),
+            "reset": _Button(self, "Reset range", self.reset_range, hint="Shift A"),
+        }
+        self.steppers = {
+            "nofit": _Stepper(self, lambda: self._step_nofit(-1), lambda: self._step_nofit(1)),
+            "module": _Stepper(self, lambda: self._step_module(-1), lambda: self._step_module(1)),
+        }
         self.steppers["nofit"].set("No fit", False)
         self._buttons = list(self.buttons.values()) + [b for s in self.steppers.values() for b in s.buttons]
 
@@ -513,7 +574,7 @@ class ThrScanViewer:
                 if line.strip():
                     lines.append(line.rstrip())
                 line = piece.lstrip()
-                while len(line) > 1 and not fits(line):          # a piece longer than a line
+                while len(line) > 1 and not fits(line):  # a piece longer than a line
                     n = next(n for n in range(len(line) - 1, 0, -1) if n == 1 or fits(line[:n]))
                     lines.append(line[:n])
                     line = line[n:]
@@ -522,9 +583,13 @@ class ThrScanViewer:
 
     def _live(self):
         """The artists that change with the selection."""
-        return (self._lines + self._chosen_lines + self._reached_lines
-                + [row.value for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows]
-                + [s.text for s in self.steppers.values()])
+        return (
+            self._lines
+            + self._chosen_lines
+            + self._reached_lines
+            + [row.value for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows]
+            + [s.text for s in self.steppers.values()]
+        )
 
     # ------------------------------------------------------------ layout
     def _place(self, ax, x, y, w, h):
@@ -542,7 +607,7 @@ class ThrScanViewer:
             text.set_position((x0, y))
             if text.get_text():
                 y -= 0.2 * (text.get_text().count("\n") + 1) + 0.08
-        foot = m + 1.3                                 # the colour bar with its ticks and label
+        foot = m + 1.3  # the colour bar with its ticks and label
         # the rows move together when the window is too low for them
         k = float(np.clip((y - foot) / self._flow(x0, x1, 0.0, 1.0, place=False), 0.55, 1.0))
         self._flow(x0, x1, y, k)
@@ -631,8 +696,10 @@ class ThrScanViewer:
     def readout(self):
         """What the side bar says about the selection, {name: text}: the
         channel and step, and after ``set_fit`` the fit of the channel."""
-        return {row.name: row.value.get_text()
-                for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows}
+        return {
+            row.name: row.value.get_text()
+            for row in self._rows + self._fit_rows + self._chosen_rows + self._reached_rows
+        }
 
     def set_chosen(self, values, target=None, cut=None):
         """Attach the scan value chosen for every channel, such as the
@@ -665,8 +732,9 @@ class ThrScanViewer:
         (self._chosen_ring,) = ax.plot([], [], **_RING)
         self._chosen_h = axc.axhline(0, color=_CHOSEN, lw=1.1)
         (self._chosen_point,) = axc.plot([], [], **_RING)
-        self._chosen_v = {name: axc.axvline(0, color=_TEXT, lw=0.9, linestyle=":")
-                          for name in ("cut",) if name in given}
+        self._chosen_v = {
+            name: axc.axvline(0, color=_TEXT, lw=0.9, linestyle=":") for name in ("cut",) if name in given
+        }
         self._chosen_lines = [self._chosen_h, *self._chosen_v.values(), self._chosen_point, self._chosen_ring]
         what = self.ylabel.split(" (")[0].lower()
         names = {"target": "Target counts", "cut": "Chosen at counts"}
@@ -699,8 +767,9 @@ class ThrScanViewer:
         channel, like those of the channels without a fit, in another colour."""
         if self._mask_ticks is not None:
             self._mask_ticks.remove()
-        self._mask_ticks = self.ax.vlines(np.flatnonzero(masked), 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
-                                          color=_MASKED, lw=0.8)
+        self._mask_ticks = self.ax.vlines(
+            np.flatnonzero(masked), 0.965, 1.0, transform=self.ax.get_xaxis_transform(), color=_MASKED, lw=0.8
+        )
 
     def set_reached(self, values, levels, target=None, never=None, masked=None):
         """Attach the scan value at which every channel reaches its target
@@ -727,8 +796,9 @@ class ThrScanViewer:
         levels = np.asarray(levels, dtype=float)
         nblock = -(-self.ncol // self.block)
         flags = {"never": never, "masked": masked}
-        flags = {k: np.zeros(self.ncol, dtype=bool) if v is None else np.asarray(v, dtype=bool)
-                 for k, v in flags.items()}
+        flags = {
+            k: np.zeros(self.ncol, dtype=bool) if v is None else np.asarray(v, dtype=bool) for k, v in flags.items()
+        }
         target = None if target is None else np.asarray(target, dtype=float)
         for name, v in [("values", values), *flags.items()] + ([("target", target)] if target is not None else []):
             if v.shape != (self.ncol,):
@@ -754,7 +824,8 @@ class ThrScanViewer:
         self._reached_marks = [
             ax.plot(self.chans[ok], values[ok], **_TRACE)[0],
             ax.plot(self.chans[below], values[below], marker="o", markersize=3.6, **red)[0],
-            ax.plot(self.chans[never], values[never], marker="|", markersize=9, **{**red, "markeredgewidth": 1.4})[0]]
+            ax.plot(self.chans[never], values[never], marker="|", markersize=9, **{**red, "markeredgewidth": 1.4})[0],
+        ]
         edges = np.minimum(np.arange(nblock + 1) * self.block, self.ncol) - 0.5
         self._level_lines = ax.hlines(levels, edges[:-1], edges[1:], color=_CHOSEN, lw=1.8)
         self._reached_static = self._reached_marks + [self._level_lines]
@@ -765,13 +836,17 @@ class ThrScanViewer:
         self._reached_lines = [self._level_h, self._reached_v, self._reached_point, self._reached_ring]
         what = self.ylabel.split(" (")[0]
         names = (["Target counts"] if target is not None else []) + [
-            "Reaches target at", f"Module {what.lower()}", f"Below module {what.lower()}", "Never reach target"]
+            "Reaches target at",
+            f"Module {what.lower()}",
+            f"Below module {what.lower()}",
+            "Never reach target",
+        ]
         self._reached_rows = [_Row(self, name) for name in names]
         self._heads["Chosen"].set_visible(True)
-        self._add_button("reached", f"{what} per channel", lambda: self.set_show_reached(not self.show_reached),
-                         "T")
-        self._add_button("levels", f"Module {what.lower()}", lambda: self.set_show_levels(not self.show_levels),
-                         "Shift T")
+        self._add_button("reached", f"{what} per channel", lambda: self.set_show_reached(not self.show_reached), "T")
+        self._add_button(
+            "levels", f"Module {what.lower()}", lambda: self.set_show_levels(not self.show_levels), "Shift T"
+        )
         self._blit.artists = self._live()
         for a in self._blit.artists:
             a.set_animated(True)
@@ -791,7 +866,7 @@ class ThrScanViewer:
         self.buttons["reached"].restyle()
         if draw:
             self._refresh_selection()
-            self.fig.canvas.draw()      # the marks are part of the cached background
+            self.fig.canvas.draw()  # the marks are part of the cached background
 
     def set_show_levels(self, on=True):
         """Show or hide on the image the value chosen for every block."""
@@ -815,7 +890,7 @@ class ThrScanViewer:
         self.buttons["chosen"].active = self.show_chosen
         self.buttons["chosen"].restyle()
         self._refresh_selection()
-        self.fig.canvas.draw()          # the trace is part of the cached background
+        self.fig.canvas.draw()  # the trace is part of the cached background
 
     def set_fit(self, params, model, masked=None, position="flex", fitted=None, label="Inflection point"):
         """Attach per-channel fit results.
@@ -856,16 +931,17 @@ class ThrScanViewer:
         self._nofit = np.flatnonzero(~fitted & ~self._masked)
         if self._ticks is not None:
             self._ticks.remove()
-        self._ticks = self.ax.vlines(self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(),
-                                     color="red", lw=0.8)
+        self._ticks = self.ax.vlines(
+            self._nofit, 0.965, 1.0, transform=self.ax.get_xaxis_transform(), color="red", lw=0.8
+        )
         self._mark_masked(self._masked)
         self.steppers["nofit"].set(f"No fit ({len(self._nofit)})", len(self._nofit) > 0)
         if self._flex_trace is not None:
             self._flex_trace.remove()
-        (self._flex_trace,) = self.ax.plot(self.chans, np.where(fitted, params[position], np.nan),
-                                           visible=self.show_flex, **_TRACE)
-        self._add_button("flex", label, lambda: self.set_show_flex(not self.show_flex), "I",
-                         active=self.show_flex)
+        (self._flex_trace,) = self.ax.plot(
+            self.chans, np.where(fitted, params[position], np.nan), visible=self.show_flex, **_TRACE
+        )
+        self._add_button("flex", label, lambda: self.set_show_flex(not self.show_flex), "I", active=self.show_flex)
         self._add_button("snap", "Snap to fit", self.snap_to_fit, "Shift F")
         self._build_fit_rows()
         self._blit.artists = self._live()
@@ -873,7 +949,7 @@ class ThrScanViewer:
             a.set_animated(True)
         self._layout()
         self._refresh_selection()
-        self.fig.canvas.draw()          # the ticks are part of the cached background
+        self.fig.canvas.draw()  # the ticks are part of the cached background
 
     def set_show_flex(self, on=True):
         """Show or hide the inflection point of every fitted channel on the
@@ -884,15 +960,16 @@ class ThrScanViewer:
         self._flex_trace.set_visible(self.show_flex)
         self.buttons["flex"].active = self.show_flex
         self.buttons["flex"].restyle()
-        self.fig.canvas.draw()          # the trace is part of the cached background
+        self.fig.canvas.draw()  # the trace is part of the cached background
 
     def _build_fit_rows(self):
         """A row of the readout for every field of the fit; the two ends of
         the fitted range share the last one."""
         for row in self._fit_rows:
             row.remove()
-        self._fit_rows = [_Row(self, name) for name in self._fit.dtype.names
-                          if name not in ("lo", "hi") and not name.startswith("_")]
+        self._fit_rows = [
+            _Row(self, name) for name in self._fit.dtype.names if name not in ("lo", "hi") and not name.startswith("_")
+        ]
         self._fit_rows.append(_Row(self, "range"))
         self._heads["Fit"].set_visible(True)
 
@@ -979,15 +1056,16 @@ class ThrScanViewer:
         lo, hi = sorted((float(p["lo"]), float(p["hi"])))
         grid = np.arange(lo, hi + self.step / 8, self.step / 4)
         inside = (self.thr >= lo) & (self.thr <= hi)
-        counts = np.concatenate([np.asarray(self._fit_model(grid, p), dtype=float).ravel(),
-                                 self.data[inside, self.channel].astype(float)])
+        counts = np.concatenate(
+            [np.asarray(self._fit_model(grid, p), dtype=float).ravel(), self.data[inside, self.channel].astype(float)]
+        )
         counts = counts[np.isfinite(counts)]
         if not len(counts):
             return False
         pad = max(SNAP_MARGIN * (hi - lo), self.step / 2)
         self.ax.set_ylim(max(lo - pad, self._yfull[0]), min(hi + pad, self._yfull[1]))
         cmin, cmax = float(counts.min()), float(counts.max())
-        if self.log and cmin > 0:                       # the same margin on either side of a log axis
+        if self.log and cmin > 0:  # the same margin on either side of a log axis
             factor = (cmax / cmin) ** SNAP_MARGIN * 1.05
             limits = cmin / factor, cmax * factor
         else:
@@ -1034,8 +1112,9 @@ class ThrScanViewer:
         self._hline.set_ydata([y, y])
         self._mark_c.set_ydata([y, y])
         module = ch // self.block
-        for row, text in zip(self._rows, (f"{ch}", f"{module} / {ch % self.block}", f"{y:g}",
-                                          _number(self.data[r, ch]))):
+        for row, text in zip(
+            self._rows, (f"{ch}", f"{module} / {ch % self.block}", f"{y:g}", _number(self.data[r, ch]))
+        ):
             row.value.set_text(text)
         self.steppers["module"].set(f"Module {module}", self.ncol > self.block)
         if self._fit is not None:
@@ -1138,7 +1217,7 @@ class ThrScanViewer:
             if button is not None:
                 button.action()
                 self._blit.update(chrome=True)
-            elif event.inaxes is not None and not self.fig.canvas.widgetlock.locked():   # no toolbar pan or zoom
+            elif event.inaxes is not None and not self.fig.canvas.widgetlock.locked():  # no toolbar pan or zoom
                 self._dragging = True
                 self._select_at(event)
 
@@ -1262,5 +1341,6 @@ def histogram(values, lo, hi, width):
 
 def plot_histogram(ax, h, color="C0", label=None, alpha=0.5):
     """Draw a 1D boost-histogram as filled steps; returns the StepPatch."""
-    return ax.stairs(h.values(), h.axes[0].edges, fill=True, facecolor=color,
-                     edgecolor=color, alpha=alpha, linewidth=1, label=label)
+    return ax.stairs(
+        h.values(), h.axes[0].edges, fill=True, facecolor=color, edgecolor=color, alpha=alpha, linewidth=1, label=label
+    )

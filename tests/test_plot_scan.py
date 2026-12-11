@@ -1,10 +1,10 @@
-import numpy as np
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.backend_bases import KeyEvent, MouseButton, MouseEvent
 import pytest
+from matplotlib.backend_bases import KeyEvent, MouseButton, MouseEvent
 
 from mythencal import plot_scan as psc
 
@@ -31,8 +31,7 @@ def close_figures():
 def click(viewer, ax, xd, yd):
     cv = viewer.fig.canvas
     x, y = ax.transData.transform((xd, yd))
-    cv.callbacks.process("button_press_event",
-                         MouseEvent("button_press_event", cv, x, y, button=MouseButton.LEFT))
+    cv.callbacks.process("button_press_event", MouseEvent("button_press_event", cv, x, y, button=MouseButton.LEFT))
 
 
 def scroll(viewer, ax, xd, yd, step):
@@ -74,10 +73,14 @@ def test_click_on_image_selects_channel_and_step(data):
     click(v, v.ax, 1234.4, 1104)
     assert (v.channel, v.row) == (1234, 30)
     assert v.thr[v.row] == 1100
-    assert v.readout == {"Channel": "1234", "Module / channel": "0 / 1234", "Threshold": "1100",
-                         "Counts": str(data[30, 1234])}
+    assert v.readout == {
+        "Channel": "1234",
+        "Module / channel": "0 / 1234",
+        "Threshold": "1100",
+        "Counts": str(data[30, 1234]),
+    }
     np.testing.assert_array_equal(v._line_c.get_xdata(), data[:, 1234])
-    ys = v._line_t.get_ydata()   # envelope: the panel is narrower than 2560 channels
+    ys = v._line_t.get_ydata()  # envelope: the panel is narrower than 2560 channels
     assert ys.min() == data[30].min() and ys.max() == data[30].max()
     v.ax.set_xlim(1200, 1300)
     np.testing.assert_array_equal(v._line_t.get_ydata(), data[30])
@@ -85,7 +88,7 @@ def test_click_on_image_selects_channel_and_step(data):
 
 def test_click_on_side_panels_changes_one_coordinate(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    ch, row = v.channel, v.row
+    row = v.row
     click(v, v.axt, 77, 100)
     assert (v.channel, v.row) == (77, row)
     click(v, v.axc, 100, 996)
@@ -126,6 +129,7 @@ def test_viewer_keys_are_removed_from_default_bindings(data):
 
 def test_log_scale_applies_everywhere(data):
     from matplotlib.colors import Normalize, SymLogNorm
+
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, vmax=3000)
     button = v.buttons["log"]
     assert not v.log and not button.active
@@ -135,9 +139,9 @@ def test_log_scale_applies_everywhere(data):
     assert v.axc.get_xscale() == "symlog" and v.axt.get_yscale() == "symlog"
     assert v.axc.get_xlim() == (0, 3000) and v.axt.get_ylim() == (0, 3000)
     assert v.im.get_clim() == (0, 3000)
-    scroll(v, v.ax, 100, 1000, +1)   # colour limits still follow
+    scroll(v, v.ax, 100, 1000, +1)  # colour limits still follow
     assert v.im.get_clim() == (0, pytest.approx(2000))
-    key(v, "l")                      # toggle back, the button follows
+    key(v, "l")  # toggle back, the button follows
     assert not v.log and isinstance(v.im.norm, Normalize) and not button.active
     assert v.axc.get_xscale() == "linear"
     assert psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, log=True).buttons["log"].active
@@ -234,7 +238,7 @@ def test_histogram_helper():
     h = psc.histogram([0.5, 1.5, 1.7, 10.0], 0, 4, 1)
     np.testing.assert_array_equal(h.values(), [1, 2, 0, 0])
     np.testing.assert_array_equal(h.axes[0].edges, [0, 1, 2, 3, 4])
-    h = psc.histogram([3.0], 0, 7, 2)                       # range rounded up to whole bins
+    h = psc.histogram([3.0], 0, 7, 2)  # range rounded up to whole bins
     np.testing.assert_array_equal(h.axes[0].edges, [0, 2, 4, 6, 8])
     fig, ax = plt.subplots()
     patch = psc.plot_histogram(ax, h, label="x")
@@ -244,14 +248,17 @@ def test_histogram_helper():
 def test_fit_curve_in_channel_panel(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
     assert v._line_c.get_marker() == "o" and v._line_c.get_linestyle() == "None"
-    assert list(v.readout) == ["Channel", "Module / channel", "Threshold", "Counts"]      # no fit: no fit rows
+    assert list(v.readout) == ["Channel", "Module / channel", "Threshold", "Counts"]  # no fit: no fit rows
     params = np.zeros(NCOL, dtype=[("flex", "f8"), ("noise", "f8"), ("lo", "f8"), ("hi", "f8")])
     params[5] = (1050.0, 30.0, 900.0, 1200.0)
-    model = lambda th, p: 1000.0 * (th >= p["flex"])
+
+    def model(th, p):
+        return 1000.0 * (th >= p["flex"])
+
     v.set_fit(params, model)
     v.select(channel=5, draw=False)
     counts, thr = v._line_fit.get_data()
-    assert thr[0] == 900 and thr[-1] == 1200 and len(thr) == 121       # step/4 grid over the fitted range only
+    assert thr[0] == 900 and thr[-1] == 1200 and len(thr) == 121  # step/4 grid over the fitted range only
     np.testing.assert_array_equal(counts, model(thr, params[5]))
     v.select(channel=6, draw=False)
     assert len(v._line_fit.get_xdata()) == 0
@@ -263,15 +270,18 @@ def test_fit_curve_in_channel_panel(data):
 
 def test_channels_without_fit_are_marked_and_stepped_through(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    key(v, "n")                                             # no fit attached: nothing happens
+    key(v, "n")  # no fit attached: nothing happens
     assert v.channel == NCOL // 2
     params = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])
     params["flex"], params["lo"], params["hi"] = 1050.0, 900.0, 1200.0
     nofit = [3, 4, 700, 1280 + 9]
     params["flex"][nofit + [2000]] = 0
     masked = np.zeros(NCOL, dtype=bool)
-    masked[2000] = True                                     # left out on purpose: not a failed fit
-    model = lambda th, p: 1000.0 * (th >= p["flex"])
+    masked[2000] = True  # left out on purpose: not a failed fit
+
+    def model(th, p):
+        return 1000.0 * (th >= p["flex"])
+
     v.set_fit(params, model, masked=masked)
     ticks = sorted(seg[0][0] for seg in v._ticks.get_segments())
     assert ticks == nofit and all(seg[1][1] == 1.0 for seg in v._ticks.get_segments())
@@ -320,18 +330,18 @@ def test_channels_without_fit_are_marked_and_stepped_through(data):
 
 def test_snap_to_fit(data):
     plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    key(plain, "F")                      # nothing to snap to without a fit
+    key(plain, "F")  # nothing to snap to without a fit
     assert "snap" not in plain.buttons and plain.snap_to_fit() is False
 
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
     params = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])
     params["flex"], params["lo"], params["hi"] = 1050.0, 1000.0, 1100.0
     params["flex"][3] = 0
-    v.set_fit(params, lambda th, p: 200.0 + 3.0 * (np.asarray(th) - 1000.0))       # 200 to 500 counts
+    v.set_fit(params, lambda th, p: 200.0 + 3.0 * (np.asarray(th) - 1000.0))  # 200 to 500 counts
     assert list(v.buttons)[-1] == "snap" and v.buttons["snap"].text.get_text() == "Snap to fit"
     full = v.ax.get_ylim(), v.axc.get_xlim()
 
-    v.select(channel=3, draw=False)      # a channel without a fit: nothing happens
+    v.select(channel=3, draw=False)  # a channel without a fit: nothing happens
     press(v, v.buttons["snap"])
     assert (v.ax.get_ylim(), v.axc.get_xlim()) == full and v.axt.get_ylim() == full[1]
 
@@ -345,7 +355,7 @@ def test_snap_to_fit(data):
     hi = max(500.0, v.data[inside, 5].max())
     x0, x1 = v.axc.get_xlim()
     assert x0 == pytest.approx(lo - 0.08 * (hi - lo)) and x1 == pytest.approx(hi + 0.08 * (hi - lo))
-    assert v.axt.get_ylim() == (x0, x1)                   # the step panel has the same counts
+    assert v.axt.get_ylim() == (x0, x1)  # the step panel has the same counts
     # and so have the colours, from zero at the lowest
     assert v.im.get_clim() == (max(x0, 0.0), x1) == (v.vmin, v.vmax) and v.cbar.mappable is v.im
     # snapping again, on another channel, keeps the way back to the limits from before the first
@@ -353,13 +363,13 @@ def test_snap_to_fit(data):
     press(v, v.buttons["snap"])
     press(v, v.buttons["reset"])
     assert v.im.get_clim() == full[1] == v.axc.get_xlim() == v.axt.get_ylim()
-    key(v, "A")                                           # nothing more to go back to
+    key(v, "A")  # nothing more to go back to
     assert v.im.get_clim() == full[1]
     v.select(channel=5, draw=False)
     press(v, v.buttons["snap"])
     x0, x1 = v.axc.get_xlim()
-    assert v.ax.get_xlim() == (-0.5, NCOL - 0.5)          # the channels are not touched
-    assert not v.buttons["snap"].active                   # it acts, it is not a switch
+    assert v.ax.get_xlim() == (-0.5, NCOL - 0.5)  # the channels are not touched
+    assert not v.buttons["snap"].active  # it acts, it is not a switch
 
     # the key does the same, on a log scale too; the fit range is kept inside the scan
     v.set_log(True)
@@ -401,14 +411,14 @@ def test_readout_has_every_parameter_of_the_fit(data):
     assert fit == {"flex": "1050.2", "noise": "30", "cs": "0.00025", "range": "900 – 1200"}
     assert v._heads["Fit"].get_visible()
 
-    v.select(channel=3, draw=False)                       # no fit: said once, in red, the rest empty
+    v.select(channel=3, draw=False)  # no fit: said once, in red, the rest empty
     fit = [v.readout[name] for name in ("flex", "noise", "cs", "range")]
     assert fit == ["no fit", "–", "–", "–"]
     assert v._fit_rows[0].value.get_color() == psc._RED != v._fit_rows[1].value.get_color()
     v.select(channel=5, draw=False)
     assert v._fit_rows[0].value.get_color() == psc._TEXT
 
-    other = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])     # other fields: other rows
+    other = np.zeros(NCOL, dtype=[("flex", "f8"), ("lo", "f8"), ("hi", "f8")])  # other fields: other rows
     v.set_fit(other, lambda th, p: np.zeros(len(th)))
     assert list(v.readout)[4:] == ["flex", "range"]
     assert all(row.value in v._blit.artists for row in v._fit_rows)
@@ -452,7 +462,7 @@ def test_drag_moves_the_selection(data):
         x, y = v.ax.transData.transform((xd, yd))
         cv.callbacks.process(name, MouseEvent(name, cv, x, y, **kw))
 
-    mouse("motion_notify_event", 300, 1000)               # not pressed: the selection stays
+    mouse("motion_notify_event", 300, 1000)  # not pressed: the selection stays
     assert v.channel == NCOL // 2
     mouse("button_press_event", 100, 900, button=MouseButton.LEFT)
     mouse("motion_notify_event", 300, 1000)
@@ -481,7 +491,7 @@ def test_fit_leaves_the_panels_as_they_are(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
     height = v.ax.get_position().height
     v, params = fitted_viewer(data)
-    v.set_fit(params, lambda th, p: np.zeros(len(th)))            # attached again
+    v.set_fit(params, lambda th, p: np.zeros(len(th)))  # attached again
     assert len(v.fig.axes) == 4 and v.ax.get_position().height == pytest.approx(height)
     # the ticks of the channels without a fit and those of the masked channels, once each
     assert len(v.ax.collections) == 2
@@ -497,37 +507,39 @@ def test_layout_follows_the_figure_size(data):
 
     def side():
         """Lowest of the rows and buttons of the side bar, top of the colour bar; inches."""
-        low = min([row.value.get_position()[1] for row in v._rows + v._fit_rows]
-                  + [b.patch.get_y() for b in v._buttons])
+        low = min(
+            [row.value.get_position()[1] for row in v._rows + v._fit_rows] + [b.patch.get_y() for b in v._buttons]
+        )
         x, y, w, h = inches(v.cax)
         return low, y + h
 
     wide = inches(v.ax)
     assert inches(v.axc)[0] > psc.SIDE_WIDTH and wide[0] == pytest.approx(sum(inches(v.axc)[::2]))
     low, bar = side()
-    assert low > bar                                              # the side bar ends above its colour bar
+    assert low > bar  # the side bar ends above its colour bar
     v.fig.set_size_inches(8, 6)
     v._layout()
     small = inches(v.ax)
     assert small[2] < wide[2] and small[3] < wide[3]
-    assert inches(v.axc)[0] == pytest.approx(psc.SIDE_WIDTH + 1.0)   # the side bar keeps its width
-    assert sum(small[::2]) == pytest.approx(8 - 0.8)                 # and the image goes to the right margin
+    assert inches(v.axc)[0] == pytest.approx(psc.SIDE_WIDTH + 1.0)  # the side bar keeps its width
+    assert sum(small[::2]) == pytest.approx(8 - 0.8)  # and the image goes to the right margin
     low, bar = side()
-    assert low > bar                                              # rows closer together, still above the bar
+    assert low > bar  # rows closer together, still above the bar
 
 
 def test_long_title_stays_in_the_side_bar(data):
     name = "Cu_standard_highgain_8048eV_150V_exptime0.5s_a_very_long_run_name  index 3"
-    v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, title=f"Step 1 of 5, threshold: threshold scan with trimbits 0\n{name}\n"
-                                                         + "x" * 80)
+    v = psc.ThrScanViewer(
+        data, SMIN, SMAX, SSTEP, title=f"Step 1 of 5, threshold: threshold scan with trimbits 0\n{name}\n" + "x" * 80
+    )
     v.fig.canvas.draw()
     right = v._side.get_window_extent().x1
     for text in (v._title, v._subtitle):
         assert text.get_window_extent().x1 < right
     assert v._title.get_text() == "Step 1 of 5, threshold:\nthreshold scan with trimbits 0"
     lines = v._subtitle.get_text().split("\n")
-    assert len(lines) > 3 and "".join(lines).replace(" ", "") == (name + "x" * 80).replace(" ", "")   # nothing lost
-    assert lines[0].endswith("_")                                 # a file name breaks after a separator
+    assert len(lines) > 3 and "".join(lines).replace(" ", "") == (name + "x" * 80).replace(" ", "")  # nothing lost
+    assert lines[0].endswith("_")  # a file name breaks after a separator
     assert min(row.value.get_position()[1] for row in v._rows) < v._subtitle.get_window_extent().y0 / v.fig.dpi
 
 
@@ -543,7 +555,7 @@ def test_chosen_values(data):
     assert v.readout["Target counts"] == "2000" and v.readout["Chosen trimbit"] == "1100"
     assert v.readout["Chosen at counts"] == psc._number(2000 - np.sqrt(2000))
     assert list(v._chosen_h.get_ydata()) == [1100, 1100]
-    assert list(v._chosen_v) == ["cut"]          # the target counts are in the readout only
+    assert list(v._chosen_v) == ["cut"]  # the target counts are in the readout only
     assert list(v._chosen_v["cut"].get_xdata()) == [2000 - np.sqrt(2000)] * 2
     assert [list(d) for d in v._chosen_point.get_data()] == [[data[r, 7]], [1100]]
     assert [list(d) for d in v._chosen_ring.get_data()] == [[7], [1100]]
@@ -569,13 +581,13 @@ def test_chosen_values(data):
     with pytest.raises(ValueError, match="channels"):
         v.set_chosen(chosen[:5])
     plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    key(plain, "t")                      # nothing to show
+    key(plain, "t")  # nothing to show
     assert "chosen" not in plain.buttons
 
 
 def test_inflection_points_on_the_image(data):
     plain = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP)
-    key(plain, "i")                      # nothing to show without a fit
+    key(plain, "i")  # nothing to show without a fit
     assert "flex" not in plain.buttons
     v, params = fitted_viewer(data)
     trace = v._flex_trace
@@ -598,8 +610,8 @@ def test_inflection_points_on_the_image(data):
 def test_reached_values_and_module_levels(data):
     v = psc.ThrScanViewer(data, SMIN, SMAX, SSTEP, ylabel="Vtrim (DAC)")
     values = np.full(NCOL, 1100.0)
-    values[[5, 6, 1300]] = 950                       # below the level of their module
-    values[[8, 2000]] = SMAX                         # never reach their target
+    values[[5, 6, 1300]] = 950  # below the level of their module
+    values[[8, 2000]] = SMAX  # never reach their target
     never = values == SMAX
     masked = np.zeros(NCOL, dtype=bool)
     masked[[9, 6]] = True
@@ -607,8 +619,8 @@ def test_reached_values_and_module_levels(data):
     v.set_reached(values, [1000, 1050], target=target, never=never, masked=masked)
     ok, below, bars = v._reached_marks
     assert list(below.get_xdata()) == [5, 1300] and list(bars.get_xdata()) == [8, 2000]
-    assert len(ok.get_xdata()) == NCOL - 6           # the masked channels are not drawn
-    assert [seg[0][0] for seg in v._mask_ticks.get_segments()] == list(np.flatnonzero(masked))   # but marked
+    assert len(ok.get_xdata()) == NCOL - 6  # the masked channels are not drawn
+    assert [seg[0][0] for seg in v._mask_ticks.get_segments()] == list(np.flatnonzero(masked))  # but marked
     segments = v._level_lines.get_segments()
     assert [list(s[:, 0]) for s in segments] == [[-0.5, 1279.5], [1279.5, 2559.5]]
     assert [s[0, 1] for s in segments] == [1000, 1050]

@@ -1,5 +1,6 @@
-import zmq
 import numpy as np
+import zmq
+
 
 def to_dtype(n_bits):
     """The unsigned numpy data type of ``n_bits`` (8, 16 or 32) bits per
@@ -42,16 +43,15 @@ class ZmqReceiver:
             return None, None
         if verbose:
             print(header)
-        if header["data"]>0:
+        if header["data"] > 0:
             buff = self.socket.recv()
             if verbose:
-                print(len(buff),to_dtype(header["bitmode"]))
-            if  header["completeImage"]>0:
+                print(len(buff), to_dtype(header["bitmode"]))
+            if header["completeImage"] > 0:
                 data = np.frombuffer(buff, dtype=to_dtype(header["bitmode"]))
                 return data, header
-            
-        return None, header
 
+        return None, header
 
     def disconnect(self):
         """Disconnect from the endpoint."""

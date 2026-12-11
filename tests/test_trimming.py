@@ -1,8 +1,9 @@
 """find_target_vtrim and find_trimbits: the vectorised versions must give
 the results of the original per-channel loops, which are kept here as the
 reference."""
-import io
+
 import contextlib
+import io
 from pathlib import Path
 
 import numpy as np
@@ -93,11 +94,12 @@ def synthetic_scan(nrow, nch, seed):
     mid = rng.uniform(0.2, 0.8, nch) * nrow
     data = rng.poisson(1500 / (1 + np.exp(-(x - mid) / 3.0)) + 20).astype(np.int32)
     counts = np.full(nch, 750, dtype=np.int32)
-    data[:, 0] = 10                      # never crosses
-    data[:, 1] = 10; data[-1, 1] = 5000  # crosses at the last index only
-    data[:, 2] = 5000                    # crosses immediately
-    data[:, 3] = 760                     # hovers just above the target
-    counts[4] = 0                        # zero target
+    data[:, 0] = 10  # never crosses
+    data[:, 1] = 10
+    data[-1, 1] = 5000  # crosses at the last index only
+    data[:, 2] = 5000  # crosses immediately
+    data[:, 3] = 760  # hovers just above the target
+    counts[4] = 0  # zero target
     return data, counts
 
 
@@ -110,7 +112,7 @@ def test_find_target_vtrim_matches_loop(sign, smin, smax):
     ref = loop_find_target_vtrim(data, smin, smax, c_loop, [7, 8], 3)
     new = quiet(trimming.find_target_vtrim, data, smin, smax, c_new, [7, 8], 3)
     assert new == ref
-    np.testing.assert_array_equal(c_new, c_loop)   # masked channels zeroed, then filled with the median
+    np.testing.assert_array_equal(c_new, c_loop)  # masked channels zeroed, then filled with the median
 
 
 @pytest.mark.parametrize("sign", [True, False])
@@ -137,7 +139,7 @@ def test_real_scans_match_stored_loop_results():
 
 def test_find_target_threshold_returns_inflection_points():
     ref = np.load(DATA / "mythen3_thrscan_lmfit.npz")
-    fsc.fit_baseline = False         # the model of the lmfit reference
+    fsc.fit_baseline = False  # the model of the lmfit reference
     thr0, counts, fit = quiet(trimming.find_target_threshold, ref["data"], 1400, 900, 3000, 1500, [3], 3)
     flex = fit["flex"]
     assert fit.dtype == fsc.FIT_DTYPE
@@ -171,7 +173,7 @@ def trimbit_scan(sign, nch=200, ampl=1500.0, seed=4):
     rec["counts"] = 0.5 * rec["ampl"] + rec["p0"]
     true = rng.uniform(8, 55, nch)
     data = np.empty((64, nch))
-    for ich in range(nch):                               # the counts rise with the trimbit, or fall for the other sign
+    for ich in range(nch):  # the counts rise with the trimbit, or fall for the other sign
         data[:, ich] = fsc.evaluate(rec["flex"][ich] - 2.5 * (np.arange(64) - true[ich]), rec[ich])
     return rng.poisson(data).astype(np.int32), rec["counts"].copy(), rec, true
 
@@ -185,16 +187,16 @@ def test_fitted_trimbits_are_nearer_to_the_target(sign, ampl):
     assert fitted.dtype == np.int32 and fitted.min() >= 0 and fitted.max() <= 63
     off, off_first = fitted - true, first - true
     assert abs(off.mean()) < 0.1 and off.std() < off_first.std()
-    assert off.std() < {12000.0: 0.33, 1500.0: 0.40, 400.0: 0.60}[ampl]      # 0.29 is the rounding alone
+    assert off.std() < {12000.0: 0.33, 1500.0: 0.40, 400.0: 0.60}[ampl]  # 0.29 is the rounding alone
     assert (np.abs(off) > 1.5).sum() == 0
 
 
 def test_fitted_trimbits_of_channels_without_a_fit_or_a_crossing():
     data, counts, rec, true = trimbit_scan(True, ampl=3000.0)
-    rec[:20]["flex"] = 0                                 # no S-curve: a straight line through the counts
-    data[:, 20] = 0                                      # never reaches its target
-    data[:, 21] = 2 * counts[21]                         # above it from the start
-    data[:, 22] = counts[22]                             # flat on the target: no slope to fit
+    rec[:20]["flex"] = 0  # no S-curve: a straight line through the counts
+    data[:, 20] = 0  # never reaches its target
+    data[:, 21] = 2 * counts[21]  # above it from the start
+    data[:, 22] = counts[22]  # flat on the target: no slope to fit
     tb = trimming.find_trimbits(data, counts, 0, 63, fit=rec)
     assert (np.abs(tb[:20] - true[:20]) <= 1.5).all() and abs((tb[:20] - true[:20]).mean()) < 0.5
     assert tb[20] == 63 and tb[21] == 0 and 0 <= tb[22] <= 63
@@ -211,9 +213,9 @@ def test_trimbits_beyond_the_ends_of_a_coarse_scan(sign, start):
     for ich, where in enumerate((62.9, 63.4, 0.1, -0.4, 61.2, 1.8)):
         data[:, ich] = fsc.evaluate(rec["flex"][ich] - 2.5 * (np.arange(64) - where), rec[ich])
         true[ich] = where
-    data[:, 6] = 0                                       # never reaches its target
-    data[:, 7] = 3 * counts[7]                           # above it from the start
-    never, always = (63, 0) if sign else (0, 63)         # the scan is walked from 63 down for the other sign
+    data[:, 6] = 0  # never reaches its target
+    data[:, 7] = 3 * counts[7]  # above it from the start
+    never, always = (63, 0) if sign else (0, 63)  # the scan is walked from 63 down for the other sign
     full = trimming.find_trimbits(data, counts, 0, 63, fit=rec)
     scan = np.arange(start, 64, 2)
     coarse = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1], fit=rec)
@@ -233,17 +235,20 @@ def test_trimbits_beyond_the_ends_of_a_coarse_scan(sign, start):
 
 def test_fit_window_follows_the_step_of_the_scan():
     """The windows are widths in trimbits, with a minimum number of points."""
-    points = lambda window, minimum: [trimming._window_points(window, step, minimum) for step in range(1, 9)]
+
+    def points(window, minimum):
+        return [trimming._window_points(window, step, minimum) for step in range(1, 9)]
+
     assert points(trimming.TRIMBIT_FIT_WINDOW, trimming.TRIMBIT_FIT_MIN_POINTS) == [7, 4, 3, 3, 3, 3, 3, 3]
     assert points(trimming.TRIMBIT_LINE_WINDOW, trimming.TRIMBIT_LINE_MIN_POINTS) == [4, 2, 2, 1, 1, 1, 1, 1]
-    assert trimming._window_points(7, -2, 3) == 4          # a scan walked from 63 down
+    assert trimming._window_points(7, -2, 3) == 4  # a scan walked from 63 down
 
 
 @pytest.mark.parametrize("sign", [True, False])
 @pytest.mark.parametrize("step", [1, 2, 3, 4, 8])
 def test_fitted_range_is_no_wider_than_the_window(sign, step):
     data, counts, rec, true = trimbit_scan(sign, ampl=12000.0)
-    rec[:20]["flex"] = 0                                 # no S-curve: a straight line through the counts
+    rec[:20]["flex"] = 0  # no S-curve: a straight line through the counts
     scan = np.arange(0, 64, step)
     tb, fit = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1], fit=rec, return_fit=True)
     assert (fit["method"][:20] == trimming.FIT_LINE).all() and (fit["method"][20:] == trimming.FIT_SCURVE).all()
@@ -262,7 +267,7 @@ def test_window_in_trimbits_follows_the_bend_of_the_counts(step, monkeypatch):
     rec["flex"] = 0
     scan = np.arange(0, 64, step)
     fitted = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1], fit=rec)
-    monkeypatch.setattr(trimming, "_window_points", lambda window, step, minimum: window)      # 4 points
+    monkeypatch.setattr(trimming, "_window_points", lambda window, step, minimum: window)  # 4 points
     wide = trimming.find_trimbits(data[scan], counts, scan[0], scan[-1], fit=rec)
     off, off_wide = np.abs(fitted - true), np.abs(wide - true)
     assert off.mean() < 0.7 * off_wide.mean() and off.max() < off_wide.max()
@@ -272,6 +277,7 @@ def test_real_scan_in_coarse_steps_gives_the_trimbits_of_the_full_scan():
     """Module sn0078: the trimbits from every 2nd to every 8th point of its
     scan are those from all points, within one trimbit."""
     from mythencal.trimming.run import trimbit_scan as scan_range
+
     thr, ref = np.load(DATA / "mythen3_thrscan_lmfit.npz"), np.load(DATA / "mythen3_trim_scans.npz")
     fsc.sign, fsc.fit_baseline = True, True
     _, _, rec = quiet(trimming.find_target_threshold, thr["data"], 1400, 900, None, 1500, list(ref["chanmask"]), 3)
@@ -281,7 +287,8 @@ def test_real_scan_in_coarse_steps_gives_the_trimbits_of_the_full_scan():
     assert inside.sum() > 1200
     for step in range(2, 9):
         start, stop, _ = scan_range(dict(trimbit_step=step))
-        tb, fit = trimming.find_trimbits(ref["tb_scan"][start:stop + 1:step], counts, start, stop, fit=rec,
-                                         return_fit=True)
-        assert (fit["method"][inside] == trimming.FIT_SCURVE).all()       # two points on the edge are enough
+        tb, fit = trimming.find_trimbits(
+            ref["tb_scan"][start : stop + 1 : step], counts, start, stop, fit=rec, return_fit=True
+        )
+        assert (fit["method"][inside] == trimming.FIT_SCURVE).all()  # two points on the edge are enough
         assert (np.abs(tb - full)[inside] <= 1).all() and (tb == full)[inside].mean() > 0.75

@@ -55,33 +55,51 @@ the ones before it.
 This module needs no detector.
 """
 
+import tomllib
 from pathlib import Path
 
-import tomllib
-
-from .run import DEFAULT_CONFIG, MAX_TRIMBIT_STEP, STEP_EXPTIME, STEPS, NCHAN
+from .run import DEFAULT_CONFIG, MAX_TRIMBIT_STEP, NCHAN, STEP_EXPTIME, STEPS
 
 GAINS = ("defaultGain", "highestGain", "lowGain", "superHighGain", "lowestGain")
-SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}   # of slsdet.detectorSettings
+SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}  # of slsdet.detectorSettings
 SETTINGS = tuple(SETTINGS_NAME)
 
 REQUIRED = ("energy", "exptime", "findex", "fpath", "steps", "gains")
-DEFAULTS = dict(highvoltage=200, vicin=1500, nsigma=3, nsigma_vtrim=3, vtrim=None, fit_trimbits=True, nph=None,
-                chanmask={}, mask_failed_fits=False,
-                analyze_only=False, force=False, write_raw=False, plot=True, verbose=False,
-                exptime_vtrim=None, exptime_trimbits=None, exptime_verify=None,         # None: exptime
-                vtrim_scan=DEFAULT_CONFIG["vtrim_scan"], trimbit_step=DEFAULT_CONFIG["trimbit_step"],
-                verify_step=None)                                                       # None: of the threshold scan
-SCAN_LIMITS = {"vtrim_scan": (0, 2800)}      # lowest and highest value of a scan
+DEFAULTS = dict(
+    highvoltage=200,
+    vicin=1500,
+    nsigma=3,
+    nsigma_vtrim=3,
+    vtrim=None,
+    fit_trimbits=True,
+    nph=None,
+    chanmask={},
+    mask_failed_fits=False,
+    analyze_only=False,
+    force=False,
+    write_raw=False,
+    plot=True,
+    verbose=False,
+    exptime_vtrim=None,
+    exptime_trimbits=None,
+    exptime_verify=None,  # None: exptime
+    vtrim_scan=DEFAULT_CONFIG["vtrim_scan"],
+    trimbit_step=DEFAULT_CONFIG["trimbit_step"],
+    verify_step=None,
+)  # None: of the threshold scan
+SCAN_LIMITS = {"vtrim_scan": (0, 2800)}  # lowest and highest value of a scan
 # the step whose scan a key of the configuration belongs to
-KEY_STEP = dict({key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_step="trimbits",
-                verify_step="verify")
+KEY_STEP = dict(
+    {key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_step="trimbits", verify_step="verify"
+)
 GAIN_KEYS = ("gain", "settings", "threshold_scan")
-OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")       # the range of the threshold scan, before it was one key
+OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")  # the range of the threshold scan, before it was one key
 
 
-OLD_SCAN = ("the range of the threshold scan is now one key of each [[gains]] block,"
-            " threshold_scan = [start, stop, step], in place of minthr, maxthr and thrstep")
+OLD_SCAN = (
+    "the range of the threshold scan is now one key of each [[gains]] block,"
+    " threshold_scan = [start, stop, step], in place of minthr, maxthr and thrstep"
+)
 
 
 class ConfigError(ValueError):
@@ -97,8 +115,11 @@ def _number(cfg, key, kind=(int, float)):
 def _scan_range(key, scan, limits=None):
     """Checked (start, stop, step) of a scan; with ``limits`` (low, high) the
     scan has to stay inside and end on its stop."""
-    if (not isinstance(scan, (list, tuple)) or len(scan) != 3
-            or any(isinstance(v, bool) or not isinstance(v, int) for v in scan)):
+    if (
+        not isinstance(scan, (list, tuple))
+        or len(scan) != 3
+        or any(isinstance(v, bool) or not isinstance(v, int) for v in scan)
+    ):
         raise ConfigError(f"{key} must be three whole numbers [start, stop, step], got {scan!r}")
     start, stop, step = scan
     if step == 0:
@@ -121,14 +142,18 @@ def check_config(raw, source="configuration"):
     if set(raw) & set(OLD_SCAN_KEYS):
         raise ConfigError(f"{source}: {OLD_SCAN} (found {sorted(set(raw) & set(OLD_SCAN_KEYS))})")
     if "trimbit_scan" in raw:
-        raise ConfigError(f"{source}: the trimbit scan always covers the trimbits from 0 to 63 now; give its step,"
-                          " trimbit_step, in place of trimbit_scan = [start, stop, step]")
+        raise ConfigError(
+            f"{source}: the trimbit scan always covers the trimbits from 0 to 63 now; give its step,"
+            " trimbit_step, in place of trimbit_scan = [start, stop, step]"
+        )
     # keys below the [chanmask] header belong to that table in TOML, not to the file
     strayed = sorted(set(raw["chanmask"]) & known) if isinstance(raw.get("chanmask"), dict) else []
     if strayed:
-        raise ConfigError(f"{source}: [chanmask] holds the key(s) {strayed}, which are settings of the file and not"
-                          " module numbers: everything below the line [chanmask] belongs to that table. Put"
-                          " [chanmask] after the top-level keys, just before [[gains]]")
+        raise ConfigError(
+            f"{source}: [chanmask] holds the key(s) {strayed}, which are settings of the file and not"
+            " module numbers: everything below the line [chanmask] belongs to that table. Put"
+            " [chanmask] after the top-level keys, just before [[gains]]"
+        )
     unknown = sorted(set(raw) - known)
     if unknown:
         raise ConfigError(f"{source}: unknown key(s) {unknown}; the keys are {sorted(known)}")
@@ -168,7 +193,7 @@ def check_config(raw, source="configuration"):
     bad = [s for s in steps if s not in STEPS]
     if bad:
         raise ConfigError(f"unknown step(s) {bad}; the steps are {list(STEPS)}")
-    cfg["steps"] = [s for s in STEPS if s in steps]          # in the order of the trimming
+    cfg["steps"] = [s for s in STEPS if s in steps]  # in the order of the trimming
 
     nph = cfg["nph"]
     if isinstance(nph, list):
@@ -178,7 +203,7 @@ def check_config(raw, source="configuration"):
         cfg["nph"] = nph = None
     for v in nph if isinstance(nph, list) else [nph]:
         if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
-            raise ConfigError(f"nph entries must be numbers or \"auto\", got {v!r}")
+            raise ConfigError(f'nph entries must be numbers or "auto", got {v!r}')
 
     vtrim = cfg["vtrim"]
     if isinstance(vtrim, list):
@@ -190,7 +215,7 @@ def check_config(raw, source="configuration"):
         if v is None:
             continue
         if isinstance(v, bool) or not isinstance(v, int):
-            raise ConfigError(f"vtrim entries must be whole numbers or \"auto\", got {v!r}")
+            raise ConfigError(f'vtrim entries must be whole numbers or "auto", got {v!r}')
         if not low <= v <= high:
             raise ConfigError(f"vtrim must be within {low} to {high}, got {v}")
 
@@ -206,12 +231,14 @@ def check_config(raw, source="configuration"):
         for entry in entries if isinstance(entries, list) else [entries]:
             if isinstance(entry, int) and not isinstance(entry, bool):
                 first, last = entry, entry + 1
-            elif (isinstance(entry, list) and len(entry) == 2
-                  and all(isinstance(v, int) and not isinstance(v, bool) for v in entry)):
+            elif (
+                isinstance(entry, list)
+                and len(entry) == 2
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in entry)
+            ):
                 first, last = entry
             else:
-                raise ConfigError(f"chanmask module {imod}: {entry!r} is neither a channel nor a"
-                                  " [first, last) range")
+                raise ConfigError(f"chanmask module {imod}: {entry!r} is neither a channel nor a [first, last) range")
             if not 0 <= first < last <= NCHAN:
                 raise ConfigError(f"chanmask module {imod}: {entry!r} is outside 0..{NCHAN}")
             channels.update(range(first, last))
@@ -292,8 +319,10 @@ def per_module_nph(cfg, nmod):
     nph = cfg["nph"]
     if isinstance(nph, list):
         if len(nph) != nmod:
-            raise ConfigError(f"nph has {len(nph)} entries for {nmod} modules; give one per module,"
-                              " a single number, or leave it out for the automatic noise cut")
+            raise ConfigError(
+                f"nph has {len(nph)} entries for {nmod} modules; give one per module,"
+                " a single number, or leave it out for the automatic noise cut"
+            )
         return list(nph)
     return [nph] * nmod
 
@@ -304,7 +333,9 @@ def per_module_vtrim(cfg, nmod):
     vtrim = cfg["vtrim"]
     if isinstance(vtrim, list):
         if len(vtrim) != nmod:
-            raise ConfigError(f"vtrim has {len(vtrim)} entries for {nmod} modules; give one per module,"
-                              " a single number, or leave it out for the vtrim of the scan")
+            raise ConfigError(
+                f"vtrim has {len(vtrim)} entries for {nmod} modules; give one per module,"
+                " a single number, or leave it out for the vtrim of the scan"
+            )
         return list(vtrim)
     return [vtrim] * nmod

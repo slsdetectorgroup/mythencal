@@ -1,5 +1,6 @@
 """The trimming configuration file and ``mythencal trim`` driven by it, on
 the simulated detector."""
+
 import contextlib
 import io
 import re
@@ -9,12 +10,14 @@ import numpy as np
 import pytest
 
 from fakedetector import FakeMythen3, wrap
-from mythencal import cli, fit_scurve as fsc
-from mythencal.trimming import acquire, config as trimconfig, detector, trimfile
+from mythencal import cli
+from mythencal import fit_scurve as fsc
+from mythencal.trimming import acquire, detector, trimfile
+from mythencal.trimming import config as trimconfig
 from mythencal.trimming.run import STEPS
 
 NMOD = 2
-BASE = '''
+BASE = """
 energy = 8000
 exptime = 0.1
 findex = 5
@@ -27,7 +30,7 @@ steps = {steps}
 gain = "defaultGain"
 settings = "standard"
 threshold_scan = [1400, 900, -5]
-'''
+"""
 NAME = "standard_defaultGain_8000eV"
 
 
@@ -62,9 +65,15 @@ def det(monkeypatch):
 
 # ------------------------------------------------------------ the file
 def test_load_config(tmp_path):
-    cfg = trimconfig.load_config(write(tmp_path, steps=["verify", "vtrim"], extra='nph = [3000, "auto"]',
-                                       tail='\n[chanmask]\n1 = [[10, 13], 700]\n'))
-    assert cfg["steps"] == ["vtrim", "verify"]                 # in the order of the trimming
+    cfg = trimconfig.load_config(
+        write(
+            tmp_path,
+            steps=["verify", "vtrim"],
+            extra='nph = [3000, "auto"]',
+            tail="\n[chanmask]\n1 = [[10, 13], 700]\n",
+        )
+    )
+    assert cfg["steps"] == ["vtrim", "verify"]  # in the order of the trimming
     assert cfg["nph"] == [3000, None] and cfg["nsigma"] == 3 and cfg["highvoltage"] == 200
     assert cfg["chanmask"] == {1: [10, 11, 12, 700]}
     assert trimconfig.chanmask_lists(cfg, 2) == [[], [10, 11, 12, 700]]
@@ -86,40 +95,46 @@ def test_the_example_configuration_is_valid():
     assert (cfg["exptime"], cfg["findex"], cfg["nsigma"]) == (0.1, 103, 3)
 
 
-@pytest.mark.parametrize("change, message", [
-    (("nsigma = 3", "nsgima = 3"), "unknown key"),
-    (("findex = 5\n", ""), "missing key"),
-    (("steps = ['threshold']", "steps = ['treshold']"), "unknown step"),
-    (("steps = ['threshold']", "steps = []"), "at least one"),
-    (('gain = "defaultGain"', 'gain = "mediumGain"'), "unknown gain"),
-    (('settings = "standard"', 'settings = "std"'), "unknown settings"),
-    (("900, -5]", "900, 5]"), "other sign of step"),
-    (("900, -5]", "900, 0]"), "must not be 0"),
-    (("[1400, 900, -5]", "[1400, 900]"), "three whole numbers"),
-    (("energy = 8000", "energy = 8000\nmaxthr = 900"), "now one key of each"),
-    (("nsigma = 3", 'nsigma = "three"'), "must be a number"),
-    (("nsigma = 3", 'nph = ["many"]'), "nph entries"),
-    (("plot = false", "plot = 1"), "true or false"),
-    (("-5]", "-5]\nminthr = 1400"), "now one key of each"),
-    (("-5]", "-5]\nspeed = 3"), "has the keys"),
-    (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
-    (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
-    (("steps =", "[chanmask]\n0 = [1]\nsteps ="), r"\[chanmask\] holds the key\(s\) \['steps'\].*just before \[\[gains\]\]"),
-    (("energy = 8000", "energy = 8000 = 1"), "trim.toml"),
-    (("nsigma = 3", "exptime_vtrim = 0"), "exptime_vtrim must be above 0"),
-    (("nsigma = 3", 'exptime_verify = "short"'), "must be a number"),
-    (("nsigma = 3", "exptime_threshold = 1"), "unknown key"),
-    (("nsigma = 3", "trimbit_scan = [0, 62, 2]"), "give its step, trimbit_step, in place of trimbit_scan"),
-    (("nsigma = 3", "trimbit_step = 0"), "trimbit_step must be from 1 to 8"),
-    (("nsigma = 3", "trimbit_step = 16"), "trimbit_step must be from 1 to 8"),
-    (("nsigma = 3", "trimbit_step = 2.5"), "trimbit_step must be a number"),
-    (("nsigma = 3", "vtrim_scan = [800, 2400]"), "three whole numbers"),
-    (("nsigma = 3", "vtrim_scan = [800, 3000, 40]"), "within 0 to 2800"),
-    (("nsigma = 3", "verify_step = -5"), "verify_step must be above 0"),
-    (("nsigma = 3", "vtrim = 3000"), "vtrim must be within 0 to 2800"),
-    (("nsigma = 3", "vtrim = [1100.5]"), "vtrim entries must be whole numbers"),
-    (("nsigma = 3", 'vtrim = [1100, "scan"]'), "vtrim entries must be whole numbers"),
-])
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (("nsigma = 3", "nsgima = 3"), "unknown key"),
+        (("findex = 5\n", ""), "missing key"),
+        (("steps = ['threshold']", "steps = ['treshold']"), "unknown step"),
+        (("steps = ['threshold']", "steps = []"), "at least one"),
+        (('gain = "defaultGain"', 'gain = "mediumGain"'), "unknown gain"),
+        (('settings = "standard"', 'settings = "std"'), "unknown settings"),
+        (("900, -5]", "900, 5]"), "other sign of step"),
+        (("900, -5]", "900, 0]"), "must not be 0"),
+        (("[1400, 900, -5]", "[1400, 900]"), "three whole numbers"),
+        (("energy = 8000", "energy = 8000\nmaxthr = 900"), "now one key of each"),
+        (("nsigma = 3", 'nsigma = "three"'), "must be a number"),
+        (("nsigma = 3", 'nph = ["many"]'), "nph entries"),
+        (("plot = false", "plot = 1"), "true or false"),
+        (("-5]", "-5]\nminthr = 1400"), "now one key of each"),
+        (("-5]", "-5]\nspeed = 3"), "has the keys"),
+        (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
+        (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
+        (
+            ("steps =", "[chanmask]\n0 = [1]\nsteps ="),
+            r"\[chanmask\] holds the key\(s\) \['steps'\].*just before \[\[gains\]\]",
+        ),
+        (("energy = 8000", "energy = 8000 = 1"), "trim.toml"),
+        (("nsigma = 3", "exptime_vtrim = 0"), "exptime_vtrim must be above 0"),
+        (("nsigma = 3", 'exptime_verify = "short"'), "must be a number"),
+        (("nsigma = 3", "exptime_threshold = 1"), "unknown key"),
+        (("nsigma = 3", "trimbit_scan = [0, 62, 2]"), "give its step, trimbit_step, in place of trimbit_scan"),
+        (("nsigma = 3", "trimbit_step = 0"), "trimbit_step must be from 1 to 8"),
+        (("nsigma = 3", "trimbit_step = 16"), "trimbit_step must be from 1 to 8"),
+        (("nsigma = 3", "trimbit_step = 2.5"), "trimbit_step must be a number"),
+        (("nsigma = 3", "vtrim_scan = [800, 2400]"), "three whole numbers"),
+        (("nsigma = 3", "vtrim_scan = [800, 3000, 40]"), "within 0 to 2800"),
+        (("nsigma = 3", "verify_step = -5"), "verify_step must be above 0"),
+        (("nsigma = 3", "vtrim = 3000"), "vtrim must be within 0 to 2800"),
+        (("nsigma = 3", "vtrim = [1100.5]"), "vtrim entries must be whole numbers"),
+        (("nsigma = 3", 'vtrim = [1100, "scan"]'), "vtrim entries must be whole numbers"),
+    ],
+)
 def test_mistakes_are_reported(tmp_path, change, message):
     f = tmp_path / "trim.toml"
     text = BASE.format(fpath=tmp_path, steps=["threshold"], extra="nsigma = 3")
@@ -132,6 +147,7 @@ def test_mistakes_are_reported(tmp_path, change, message):
 def test_every_key_is_in_the_documentation():
     """docs/configuration.md has a section for every key and names its default in the overview."""
     from pathlib import Path
+
     text = (Path(__file__).parent.parent / "docs" / "configuration.md").read_text()
     keys = [*trimconfig.REQUIRED, *trimconfig.DEFAULTS, *trimconfig.GAIN_KEYS]
     sections = re.findall(r"^#+ `\[*(\w+)\]*`$", text, flags=re.M)
@@ -160,10 +176,9 @@ def test_all_steps_then_some_again(tmp_path, det):
     assert cfg["gaincaps"] == det[0].getGainCaps()[0] != 0
     assert "energy = 8000" in run.source[0] and run.source[1].endswith("trim.toml")
     d = det[0]
-    assert d.counters == [0] and d.findex == 5 and d.fwrite == 0        # left as the script always left it
+    assert d.counters == [0] and d.findex == 5 and d.fwrite == 0  # left as the script always left it
     before, after = run.read("threshold", "fit")["flex"], run.read("verify", "fit")["flex"]
     assert after[after > 0].std() < before[before > 0].std() / 2
-    acquired = {s: run.attrs(s)["acquired"] for s in ("threshold", "vtrim", "trimbits", "verify")}
     vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
 
     # the first two steps commented out: the others run again on the same run, on a new detector object
@@ -200,17 +215,18 @@ def test_changed_settings_when_continuing(tmp_path, det, capsys):
     f.write_text(f.read_text().replace("[1400, 900, -5]", "[1400, 950, -5]").replace("vicin = 1400", ""))
     with pytest.raises(SystemExit, match="threshold_scan is"):
         cli.trim(str(f))
-    assert len(det) == 3 and all(d.counters == [0] for d in det)       # the detector is put back all the same
+    assert len(det) == 3 and all(d.counters == [0] for d in det)  # the detector is put back all the same
     capsys.readouterr()
 
     # the cuts of the analysis can: here without detector
-    f = write(tmp_path, steps=["threshold"], extra="nsigma = 1\nanalyze_only = true",
-              tail="\n[chanmask]\n0 = [[0, 4]]\n")
+    f = write(
+        tmp_path, steps=["threshold"], extra="nsigma = 1\nanalyze_only = true", tail="\n[chanmask]\n0 = [[0, 4]]\n"
+    )
     old = run.read("threshold", "vth")
     cli.trim(str(f))
     out = capsys.readouterr().out
     assert "NOTE nsigma changed from 3 to 1" in out and "NOTE chanmask changed" in out
-    assert len(det) == 3                                               # no detector was made
+    assert len(det) == 3  # no detector was made
     assert (run.read("threshold", "vth") < old).all()
     assert run.config["nsigma"] == 1 and run.chanmask == [[0, 1, 2, 3], []]
     assert (run.read("threshold", "fit")["flex"][0, :4] == 0).all()
@@ -249,7 +265,7 @@ def test_analyze_only_and_force_from_the_command_line(tmp_path, det):
     f = write(tmp_path, steps=["threshold"], extra="nsigma = 1")
     for flag in ("-a", "--analyze-only"):
         quiet(cli.main, ["trim", str(f), flag])
-        assert len(det) == made                                        # no detector was made
+        assert len(det) == made  # no detector was made
         assert (run.read("threshold", "vth") < old).all() and run.status("vtrim") == "stale"
 
     # the vtrim scan was taken at the old threshold: only with force
@@ -293,6 +309,7 @@ def test_wrong_arguments(tmp_path):
 
 def test_figures_of_the_steps_before_a_stop_are_shown(tmp_path, det, monkeypatch, capsys):
     import matplotlib.pyplot as plt
+
     quiet(cli.trim, str(write(tmp_path)))
     shown = []
     monkeypatch.setattr(plt, "show", lambda: shown.append(len(plt.get_fignums())))
@@ -308,6 +325,7 @@ def test_figures_of_the_steps_before_a_stop_are_shown(tmp_path, det, monkeypatch
     # Ctrl-C while waiting closes the figures and ends the same way
     def interrupted():
         raise KeyboardInterrupt
+
     monkeypatch.setattr(plt, "show", interrupted)
     with pytest.raises(SystemExit, match="acquire the scan again"):
         quiet(cli.trim, str(f))
@@ -320,12 +338,33 @@ def test_step_1_prints_a_table_per_module(tmp_path, det, capsys):
     lines = out.splitlines()
     start = lines.index("Step 1 of 5, threshold: threshold scan with trimbits 0")
     assert lines[start + 1].startswith("  scan  vth1 1400 to 900 in 101 steps of 0.1 s, taken ")
-    assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "median", "rms", "plateau",
-                                        "target", "counts", "threshold"]
+    assert lines[start + 3].split() == [
+        "module",
+        "serial",
+        "no",
+        "fit",
+        "masked",
+        "median",
+        "rms",
+        "plateau",
+        "target",
+        "counts",
+        "threshold",
+    ]
     first, second = lines[start + 4].split(), lines[start + 5].split()
     assert [first[0], second[0]] == ["0", "1"] and len(first) == len(second) == 9
-    for old in ("badchans", "MEAN", "Max", "done with fitting", "Automatic noise cut", "Could not fit",
-                "MODULE", "starting trimming", "***", "overhead"):
+    for old in (
+        "badchans",
+        "MEAN",
+        "Max",
+        "done with fitting",
+        "Automatic noise cut",
+        "Could not fit",
+        "MODULE",
+        "starting trimming",
+        "***",
+        "overhead",
+    ):
         assert old not in out, old
 
     # the details are there when asked for, and the header is printed once without a scan too
@@ -344,8 +383,17 @@ def test_step_2_prints_a_table_per_module(tmp_path, det, capsys):
     lines = out.splitlines()
     start = lines.index("Step 2 of 5, vtrim: vtrim scan with trimbits 63 at the target threshold")
     assert lines[start + 1].startswith("  scan  vtrim 0 to 2800 in 141 steps of 0.1 s, taken ")
-    assert lines[start + 3].split() == ["module", "serial", "threshold", "masked", "never", "median", "rms", "below",
-                                        "vtrim"]
+    assert lines[start + 3].split() == [
+        "module",
+        "serial",
+        "threshold",
+        "masked",
+        "never",
+        "median",
+        "rms",
+        "below",
+        "vtrim",
+    ]
     vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
     for imod in (0, 1):
         row = lines[start + 4 + imod].split()
@@ -376,7 +424,9 @@ def test_step_3_prints_a_table_per_module(tmp_path, det, capsys):
 
 def test_fit_trimbits_switches_the_fit_of_the_trimbit_scan(tmp_path, det, capsys):
     import matplotlib.pyplot as plt
+
     from mythencal.trimming import analysis
+
     run = quiet(cli.trim, str(write(tmp_path, steps=["threshold", "vtrim", "trimbits"])))[0]
     assert trimconfig.load_config(write(tmp_path))["fit_trimbits"] is True and run.config["fit_trimbits"] is True
     values, data, valid = run.read_scan("trimbits")
@@ -392,13 +442,13 @@ def test_fit_trimbits_switches_the_fit_of_the_trimbit_scan(tmp_path, det, capsys
     assert done.mean() > 0.9 and (np.abs(rec["crossing"] - fitted)[done] <= 0.5).all()
     assert np.isnan(rec["crossing"][rec["method"] == 0]).all()
     viewer = analysis.plot_step(run, "trimbits")[0]
-    ch = int(np.flatnonzero(done[1])[0]) + 1280                # a channel of module 1
+    ch = int(np.flatnonzero(done[1])[0]) + 1280  # a channel of module 1
     viewer.select(channel=ch)
     readout = viewer.readout
     assert readout["crossing"] == f"{rec[1, ch - 1280]['crossing']:.5g}" and readout["method"] == "1"
     assert "_channel" not in readout and "Chosen at counts" not in readout
     assert viewer.buttons["flex"].text.get_text() == "Fitted crossing"
-    curve, trimbits = viewer._line_fit.get_data()              # the fit, over the trimbits it used
+    curve, trimbits = viewer._line_fit.get_data()  # the fit, over the trimbits it used
     assert trimbits[0] == rec[1, ch - 1280]["lo"] and abs(trimbits[-1] - rec[1, ch - 1280]["hi"]) < 0.3
     target = counts[1, ch - 1280]
     assert abs(np.interp(rec[1, ch - 1280]["crossing"], trimbits, curve) - target) < 0.01 * target
@@ -406,8 +456,10 @@ def test_fit_trimbits_switches_the_fit_of_the_trimbit_scan(tmp_path, det, capsys
     # switched off in the file: the rule without a fit, with a note that the setting changed
     capsys.readouterr()
     cli.trim(str(write(tmp_path, steps=["trimbits"], extra="fit_trimbits = false\nanalyze_only = true")))
-    assert ("  NOTE fit_trimbits changed from True to False: it takes effect in the steps that are analysed again"
-            in capsys.readouterr().out.splitlines())
+    assert (
+        "  NOTE fit_trimbits changed from True to False: it takes effect in the steps that are analysed again"
+        in capsys.readouterr().out.splitlines()
+    )
     assert run.config["fit_trimbits"] is False
     np.testing.assert_array_equal(run.read("trimbits", "trimbits"), first)
     assert (run.read("trimbits", "fit")["method"] == 0).all()
@@ -429,8 +481,14 @@ def test_step_4_prints_the_files(tmp_path, det, capsys):
     assert lines[start + 4].split() == ["module", "serial", "threshold", "vtrim", "written", "file"]
     vth, vtrim = run.read("threshold", "vth"), run.read("vtrim", "vtrim")
     for imod in (0, 1):
-        assert lines[start + 5 + imod].split() == [str(imod), f"{100 + imod:04d}", str(vth[imod]), str(vtrim[imod]),
-                                                   "new", f"{run.path.stem}.sn{100 + imod:04d}"]
+        assert lines[start + 5 + imod].split() == [
+            str(imod),
+            f"{100 + imod:04d}",
+            str(vth[imod]),
+            str(vtrim[imod]),
+            "new",
+            f"{run.path.stem}.sn{100 + imod:04d}",
+        ]
     assert lines[start + 7] == ""
     for old in ("AFTER TRIMMING", "MODULE", "Wrote to", "***"):
         assert old not in out, old
@@ -451,15 +509,32 @@ def test_step_5_prints_a_table_per_module(tmp_path, det, capsys):
     lines = out.splitlines()
     start = lines.index("Step 5 of 5, verify: threshold scan with the trimbits loaded")
     assert lines[start + 1].startswith("  scan  vth1 1500 to 1000 in 101 steps of 0.1 s, taken ")
-    assert lines[start + 3].split() == ["module", "serial", "no", "fit", "masked", "target", "median", "offset", "rms",
-                                        "before", "rms", "after", "outliers"]
+    assert lines[start + 3].split() == [
+        "module",
+        "serial",
+        "no",
+        "fit",
+        "masked",
+        "target",
+        "median",
+        "offset",
+        "rms",
+        "before",
+        "rms",
+        "after",
+        "outliers",
+    ]
     vth, before, after = run.read("threshold", "vth"), run.read("threshold", "fit"), run.read("verify", "fit")
     for imod in (0, 1):
         row = lines[start + 4 + imod].split()
         b, a = (f[imod]["flex"][f[imod]["flex"] > 0] for f in (before, after))
         assert row[:5] == [str(imod), f"{100 + imod:04d}", str((after[imod]["flex"] <= 0).sum()), "0", str(vth[imod])]
-        assert row[5:9] == [f"{np.median(a):.1f}", f"{np.median(a) - vth[imod]:+.1f}", f"{np.std(b):.1f}",
-                            f"{np.std(a):.1f}"]
+        assert row[5:9] == [
+            f"{np.median(a):.1f}",
+            f"{np.median(a) - vth[imod]:+.1f}",
+            f"{np.std(b):.1f}",
+            f"{np.std(a):.1f}",
+        ]
     assert lines[start + 6] == ""
     for old in ("TRIMMED THRESHOLD", "THRESHOLD DISPERSION", "MODULE", "***", "badchans"):
         assert old not in out, old
@@ -469,18 +544,40 @@ def test_a_run_opens_and_closes_with_a_block(tmp_path, det, capsys):
     run = cli.trim(str(write(tmp_path, steps=["threshold", "vtrim"])))[0]
     lines = capsys.readouterr().out.splitlines()
     name = run.config["name"]
-    assert lines[:5] == [f"Trimming {name}, index 5", f"  run file  {run.path} (new)",
-                         "  detector  2 modules, counter 0, exposure 0.1 s, high voltage 200 V",
-                         "  steps     threshold, vtrim", ""]
+    assert lines[:5] == [
+        f"Trimming {name}, index 5",
+        f"  run file  {run.path} (new)",
+        "  detector  2 modules, counter 0, exposure 0.1 s, high voltage 200 V",
+        "  steps     threshold, vtrim",
+        "",
+    ]
     end = lines.index(f"Summary of {name}, index 5")
-    assert lines[end + 2].split() == ["module", "serial", "threshold", "vtrim", "median", "trimbit", "rms", "before",
-                                      "rms", "after"]
+    assert lines[end + 2].split() == [
+        "module",
+        "serial",
+        "threshold",
+        "vtrim",
+        "median",
+        "trimbit",
+        "rms",
+        "before",
+        "rms",
+        "after",
+    ]
     vth, vtrim, flex = run.read("threshold", "vth"), run.read("vtrim", "vtrim"), run.read("threshold", "fit")["flex"]
     for imod in (0, 1):
-        assert lines[end + 3 + imod].split() == [str(imod), f"{100 + imod:04d}", str(vth[imod]), str(vtrim[imod]),
-                                                 "-", f"{np.std(flex[imod][flex[imod] > 0]):.1f}", "-"]
-    assert lines[end + 6] == ("  steps     threshold done, vtrim done, trimbits missing, trimfile missing,"
-                              " verify missing")
+        assert lines[end + 3 + imod].split() == [
+            str(imod),
+            f"{100 + imod:04d}",
+            str(vth[imod]),
+            str(vtrim[imod]),
+            "-",
+            f"{np.std(flex[imod][flex[imod] > 0]):.1f}",
+            "-",
+        ]
+    assert lines[end + 6] == (
+        "  steps     threshold done, vtrim done, trimbits missing, trimfile missing, verify missing"
+    )
     nwarn = sum(line.startswith("  WARNING") for line in lines)
     assert lines[end + 7] == (f"  warnings  {nwarn} in step 1 (threshold)" if nwarn else "  warnings  none")
     assert lines[-1] == lines[end + 7] and str(run.path) not in "\n".join(lines[5:])
@@ -505,8 +602,9 @@ def test_fixed_vtrim(tmp_path, det, capsys):
     assert trimconfig.load_config(write(tmp_path, extra='vtrim = "auto"'))["vtrim"] is None
 
     # the vtrim is put in by its step: the later steps do not go on with another one
-    with pytest.raises(SystemExit, match=f"module 0: {given} in the configuration, {scanned[0]} in the run.*"
-                                         "Run the step vtrim again"):
+    with pytest.raises(
+        SystemExit, match=f"module 0: {given} in the configuration, {scanned[0]} in the run.*Run the step vtrim again"
+    ):
         cli.trim(str(write(tmp_path, steps=STEPS[2:], extra=f"vtrim = {given}")))
     with pytest.raises(trimconfig.ConfigError, match="vtrim has 3 entries for 2 modules"):
         cli.trim(str(write(tmp_path, steps=STEPS[1:], extra="vtrim = [1000, 1000, 1000]")))
@@ -530,7 +628,7 @@ def test_fixed_vtrim(tmp_path, det, capsys):
     lines = out.splitlines()
     start = lines.index("Step 2 of 5, vtrim: vtrim scan with trimbits 63 at the target threshold")
     assert lines[start + 1] == "  vtrim  fixed in the configuration for every module"
-    assert [row.split()[4:] for row in lines[start + 4:start + 6]] == [["-", "-", "-", "-", str(given)]] * 2
+    assert [row.split()[4:] for row in lines[start + 4 : start + 6]] == [["-", "-", "-", "-", str(given)]] * 2
     assert "scan  vtrim 0 to" not in out
     assert not run.has_scan("vtrim") and not run.has("vtrim", "per_channel")
     assert run.read("vtrim", "vtrim").tolist() == [given, given] and run.read("vtrim", "fixed").all()
@@ -571,9 +669,11 @@ def test_missing_files_are_named_in_full(tmp_path, det, monkeypatch):
     with pytest.raises(SystemExit, match=f"no file {re.escape(str(tmp_path / 'nothing.toml'))}"):
         cli.trim("nothing.toml")
     with pytest.raises(SystemExit, match=f"cannot read {re.escape(str(tmp_path))}"):
-        cli.trim(".")                                   # a folder
-    with pytest.raises(SystemExit, match=f"no trimming run file {re.escape(str(tmp_path / 'sub' / 'run.h5'))}"
-                                         ".*folder .* does not exist"):
+        cli.trim(".")  # a folder
+    with pytest.raises(
+        SystemExit,
+        match=f"no trimming run file {re.escape(str(tmp_path / 'sub' / 'run.h5'))}.*folder .* does not exist",
+    ):
         cli.main(["plot", "sub/run.h5", "--no-show"])
     (tmp_path / "text.h5").write_text("not hdf5")
     with pytest.raises(SystemExit, match=f"cannot read {re.escape(str(tmp_path / 'text.h5'))}"):
@@ -612,8 +712,13 @@ def test_scan_settings_of_the_configuration(tmp_path):
     assert trimconfig.scan_settings(cfg, cfg["gains"][0])["verify_step"] == 5
     cfg = trimconfig.load_config(write(tmp_path, extra=SCANS))
     assert trimconfig.scan_settings(cfg, cfg["gains"][0]) == dict(
-        exptime_vtrim=0.02, exptime_trimbits=0.05, exptime_verify=0.04, vtrim_scan=(400, 2800, 40),
-        trimbit_step=2, verify_step=10)
+        exptime_vtrim=0.02,
+        exptime_trimbits=0.05,
+        exptime_verify=0.04,
+        vtrim_scan=(400, 2800, 40),
+        trimbit_step=2,
+        verify_step=10,
+    )
 
 
 def test_scans_with_their_own_exposure_and_steps(tmp_path, det, monkeypatch, capsys):
@@ -661,8 +766,11 @@ def test_scan_settings_change_with_their_step(tmp_path, det, monkeypatch, capsys
     assert run.config["exptime_trimbits"] == 0.1 and run.config["verify_step"] == 5
     # a scan that is not taken again keeps its settings
     extra = "exptime_trimbits = 0.03\ntrimbit_step = 4"
-    with pytest.raises(SystemExit, match=r"exptime_trimbits is 0.03 in the configuration, the trimbits scan was"
-                                         r" taken with 0.1; trimbit_step is 4.*Run the step trimbits again"):
+    with pytest.raises(
+        SystemExit,
+        match=r"exptime_trimbits is 0.03 in the configuration, the trimbits scan was"
+        r" taken with 0.1; trimbit_step is 4.*Run the step trimbits again",
+    ):
         cli.trim(str(write(tmp_path, steps=["verify"], extra=extra)))
     with pytest.raises(SystemExit, match="Run the step trimbits again"):
         cli.trim(str(write(tmp_path, steps=["trimbits"], extra=extra + "\nanalyze_only = true")))

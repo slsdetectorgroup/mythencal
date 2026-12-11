@@ -47,58 +47,71 @@ Module state set by ``init_params`` and ``init_fix_*`` is used by
 """
 
 import os
+
+import aare
 import numpy as np
 from scipy.ndimage import median_filter
 from scipy.special import erf
-import aare
 
 sign = True
-fit_baseline = True      # fit the baseline p0 + p1*th; False fixes it at zero
+fit_baseline = True  # fit the baseline p0 + p1*th; False fixes it at zero
 n_threads = min(8, os.cpu_count() or 1)
 minimizer = aare.Minimizer.VarPro
 max_calls = 100
 
 # fit configuration set by init_params / init_fix_cs / init_fix_ampl;
 # ampl0 None selects the automatic noise cut
-_cfg = {"flex0": 1300.0, "ampl0": None, "noise0": 20.0, "cs0": 0.0005,
-        "fix_cs": None, "fix_ampl": None}
+_cfg = {"flex0": 1300.0, "ampl0": None, "noise0": 20.0, "cs0": 0.0005, "fix_cs": None, "fix_ampl": None}
 
 NOISE_LIMITS = (5.0, 200.0)
 FLEX_LIMITS = (200.0, 2800.0)
-MIN_AMPL0 = 100.0        # smallest expected plateau accepted by init_params
+MIN_AMPL0 = 100.0  # smallest expected plateau accepted by init_params
 
 # automatic noise cut, see auto_fit_range
-EDGE_MIN_GAIN = 1.5            # the counts of the median curve grow at least this much across the edge
-EDGE_VALLEY = 0.75             # the slope falls below this fraction of its peak between the edge and the noise
-NOISE_GAIN = 4.0               # into the noise peak the counts grow by more than this ...
-NOISE_GAIN_RANGE = 30.0        # ... within this many DAC; up an edge they grow less
-EDGE_NSIGMA = 3.5              # the plateau window starts this many edge widths below the edge
-PLATEAU_WINDOW = 30.0          # width of the plateau window (DAC)
-NOISE_ONSET_GUARD = 30.0       # the window stays this far from the noise onset of the median curve (DAC)
-NOISE_NSIGMA = 4.0             # a point this far above the plateau line counts as noise
-NOISE_MARGIN_DOUBLINGS = 4.0   # safety margin behind the first noise point, in noise doubling lengths
-NOISE_MARGIN_DEFAULT = 30.0    # margin (DAC) when the doubling length cannot be measured
-DESPIKE_POINTS = 5             # running median over the median curve; removes bursts of up to two frames
-AUTO_AMPL_MAX = 4.0            # upper amplitude limit, in units of the amplitude estimate
+EDGE_MIN_GAIN = 1.5  # the counts of the median curve grow at least this much across the edge
+EDGE_VALLEY = 0.75  # the slope falls below this fraction of its peak between the edge and the noise
+NOISE_GAIN = 4.0  # into the noise peak the counts grow by more than this ...
+NOISE_GAIN_RANGE = 30.0  # ... within this many DAC; up an edge they grow less
+EDGE_NSIGMA = 3.5  # the plateau window starts this many edge widths below the edge
+PLATEAU_WINDOW = 30.0  # width of the plateau window (DAC)
+NOISE_ONSET_GUARD = 30.0  # the window stays this far from the noise onset of the median curve (DAC)
+NOISE_NSIGMA = 4.0  # a point this far above the plateau line counts as noise
+NOISE_MARGIN_DOUBLINGS = 4.0  # safety margin behind the first noise point, in noise doubling lengths
+NOISE_MARGIN_DEFAULT = 30.0  # margin (DAC) when the doubling length cannot be measured
+DESPIKE_POINTS = 5  # running median over the median curve; removes bursts of up to two frames
+AUTO_AMPL_MAX = 4.0  # upper amplitude limit, in units of the amplitude estimate
 
 # what the last automatic cut found (edge, plateau window, noise onset and
 # doubling length, margin, amplitude estimate), None if it found no edge
 last_auto_info = None
-verbose = False          # print the noise cut and the number of failed fits of every call
+verbose = False  # print the noise cut and the number of failed fits of every call
 
 # one record per channel: the fitted parameters, the baseline p0 + p1*th
 # (zero if fit_baseline is off), the model value at the inflection point
 # (A/2 + p0 + p1*flex) and the threshold range the fit used; all zero for a
 # channel without a fit
-FIT_DTYPE = np.dtype([("flex", "f8"), ("noise", "f8"), ("ampl", "f8"), ("cs", "f8"),
-                      ("p0", "f8"), ("p1", "f8"),
-                      ("counts", "f8"), ("lo", "f8"), ("hi", "f8")])
+FIT_DTYPE = np.dtype(
+    [
+        ("flex", "f8"),
+        ("noise", "f8"),
+        ("ampl", "f8"),
+        ("cs", "f8"),
+        ("p0", "f8"),
+        ("p1", "f8"),
+        ("counts", "f8"),
+        ("lo", "f8"),
+        ("hi", "f8"),
+    ]
+)
 
 
 def scurve(th, pedestal, pedslope, flex, noise, amplitude, chargesharing):
     s = 1 if sign else -1
-    return (0.5 * amplitude * (1 + erf(s * (flex - th) / (noise * np.sqrt(2))))
-            * (1 + s * chargesharing * (flex - th)) + pedestal - pedslope * th * s)
+    return (
+        0.5 * amplitude * (1 + erf(s * (flex - th) / (noise * np.sqrt(2)))) * (1 + s * chargesharing * (flex - th))
+        + pedestal
+        - pedslope * th * s
+    )
 
 
 def init_params(flex0, ampl0=None):
@@ -152,7 +165,7 @@ def fit_range(thresholds, data, cmax):
                 i = idx[-1] if len(idx) else -1
             else:
                 i = n - 1
-            while i <= 6 and i < n - 1:        # too few points: extend
+            while i <= 6 and i < n - 1:  # too few points: extend
                 i += 1
             valid[:i, ich] = True
     else:
@@ -168,7 +181,7 @@ def fit_range(thresholds, data, cmax):
                 i = 0
             while (n - 1) - i <= 6 and i > 0:
                 i -= 1
-            valid[i:n - 1, ich] = True
+            valid[i : n - 1, ich] = True
     return valid
 
 
@@ -181,7 +194,7 @@ def _grows_like_noise(xs, counts, first, last):
     not reach a factor 3."""
     for a in range(first, last):
         b = min(int(np.searchsorted(-xs, -(xs[a] - NOISE_GAIN_RANGE), side="right")) - 1, last)
-        if counts[a + 1:b + 1].size and counts[a + 1:b + 1].max() > NOISE_GAIN * max(counts[a], 1.0):
+        if counts[a + 1 : b + 1].size and counts[a + 1 : b + 1].max() > NOISE_GAIN * max(counts[a], 1.0):
             return True
     return False
 
@@ -219,12 +232,13 @@ def _median_curve(xs, ys):
     med = np.median(ys, axis=1).astype(float)
     clean = median_filter(med, size=DESPIKE_POINTS, mode="mirror")
     sm = np.convolve(np.pad(clean, 1, mode="edge"), np.ones(3) / 3, mode="valid")
-    rise = np.diff(sm)                                  # per step, towards the plateau
+    rise = np.diff(sm)  # per step, towards the plateau
     nbase = max(3, n // 10)
     base = float(np.median(clean[:nbase]))
     # smallest level that counts as the edge: above the Poisson noise of the
     # baseline and above what its points scatter by
     level = base + 3 * np.sqrt(base + 1) + 2 * (float(med[:nbase].max()) - base)
+
     def is_edge(end):
         # The baseline is not flat: it rises slowly towards the edge, and
         # with few counts the median curve does so in whole counts, which
@@ -239,7 +253,7 @@ def _median_curve(xs, ys):
 
     # Follow the slope along the scan and collect the edges: slope peaks
     # that the slope falls away from again.
-    edges = []                                          # (slope peak, its slope, end of the edge)
+    edges = []  # (slope peak, its slope, end of the edge)
     top, ipk, found = 0.0, 0, False
     for i in range(len(rise)):
         if rise[i] > top:
@@ -247,14 +261,20 @@ def _median_curve(xs, ys):
                 # The slope is back above that of a peak it had fallen away
                 # from without halving: an edge with a steep and short
                 # plateau, as when it is close to the noise.
-                behind = rise[ipk + 1:i]
+                behind = rise[ipk + 1 : i]
                 low = behind < EDGE_VALLEY * top
                 if (low[:-1] & low[1:]).any() and is_edge(ipk + 1 + int(np.argmin(behind))):
                     edges.append((ipk, top, ipk + 1 + int(np.argmin(behind))))
             top, ipk, found = rise[i], i, False
-        if (not found and i > ipk + 1 and i + 1 < len(rise) and rise[i] < 0.5 * top and rise[i + 1] < 0.5 * top
-                and is_edge(i)):
-            edges.append((ipk, top, i))                 # the slope has dropped to half its maximum
+        if (
+            not found
+            and i > ipk + 1
+            and i + 1 < len(rise)
+            and rise[i] < 0.5 * top
+            and rise[i + 1] < 0.5 * top
+            and is_edge(i)
+        ):
+            edges.append((ipk, top, i))  # the slope has dropped to half its maximum
             found = True
     # The spectrum may have a step in front of the edge (another line at a
     # higher energy): of several edges the last one is taken, unless it is
@@ -264,31 +284,39 @@ def _median_curve(xs, ys):
         if drop is not None and _grows_like_noise(xs, clean, drop, e[2]):
             break
         ipk, top, drop = e
-    if drop is None:                                    # the scan ends on the edge
+    if drop is None:  # the scan ends on the edge
         ipk = int(np.argmax(rise))
         top, drop = rise[ipk], len(rise) - 1
     if top <= 0 or sm.max() - base < max(5.0, 3 * np.sqrt(base + 1)):
-        return None                                     # flat: dead or not illuminated
+        return None  # flat: dead or not illuminated
     lo = ipk
     while lo > 0 and rise[lo] > 0.5 * top:
         lo -= 1
     hi = ipk
-    while hi < drop and rise[hi] > 0.5 * top:              # not into the noise behind the edge
+    while hi < drop and rise[hi] > 0.5 * top:  # not into the noise behind the edge
         hi += 1
-    sigma = max((hi - lo) * step / 2.355, 2 * step)     # width of the slope peak
+    sigma = max((hi - lo) * step / 2.355, 2 * step)  # width of the slope peak
     edge = xs[ipk] - step / 2
-    again = np.flatnonzero(rise[drop:] > top)           # slope back above that of the edge: noise
+    again = np.flatnonzero(rise[drop:] > top)  # slope back above that of the edge: noise
     onset = float(xs[drop + again[0]]) if len(again) else None
     win_hi = edge - EDGE_NSIGMA * sigma
     win_lo = win_hi - PLATEAU_WINDOW
     if onset is not None:
         win_lo = max(win_lo, onset + NOISE_ONSET_GUARD)
     win_lo = max(win_lo, xs[-1])
-    if win_hi - win_lo < 4 * step:                      # squeezed: keep at least five points
+    if win_hi - win_lo < 4 * step:  # squeezed: keep at least five points
         win_hi = win_lo + 4 * step
     win_hi = min(win_hi, xs[0])
-    return dict(edge=float(edge), sigma=float(sigma), base=base, onset=onset, step=step,
-                win_lo=float(win_lo), win_hi=float(win_hi), median=med)
+    return dict(
+        edge=float(edge),
+        sigma=float(sigma),
+        base=base,
+        onset=onset,
+        step=step,
+        win_lo=float(win_lo),
+        win_hi=float(win_hi),
+        median=med,
+    )
 
 
 def _noise_doubling(xs, info, nchan):
@@ -304,7 +332,7 @@ def _noise_doubling(xs, info, nchan):
     clear = excess > 5 * np.sqrt(np.maximum(med[below], 1) / nchan) + 0.02 * med[below]
     if clear.sum() < 3:
         return None
-    slope = np.polyfit(xs[below][clear], np.log2(excess[clear]), 1)[0]   # doublings per DAC
+    slope = np.polyfit(xs[below][clear], np.log2(excess[clear]), 1)[0]  # doublings per DAC
     return float(-1 / slope) if slope < 0 else None
 
 
@@ -334,7 +362,7 @@ def _line_cut(xs, ys, info, margin):
         return (ys[i] - pred) / np.sqrt(np.maximum(pred, 1.0)) > NOISE_NSIGMA
 
     for i in range(iw[-1] + 1, n):
-        b = (sn * sxy - sx * sy) / (sn * sxx - sx ** 2)
+        b = (sn * sxy - sx * sy) / (sn * sxx - sx**2)
         a = (sy - b * sx) / sn
         bad = above(i, a, b)
         stop = active & bad & (above(i + 1, a, b) if i + 1 < n else True)
@@ -362,7 +390,7 @@ def auto_fit_range(thresholds, data):
     thr = np.asarray(thresholds, dtype=float)
     data = np.asarray(data)
     s = 1.0 if sign else -1.0
-    xp = s * thr                                  # decreases from the baseline to the plateau end
+    xp = s * thr  # decreases from the baseline to the plateau end
     order = np.argsort(-xp)
     xs, ys = xp[order], data[order].astype(float)
     info = _median_curve(xs, ys)
@@ -375,10 +403,15 @@ def auto_fit_range(thresholds, data):
     valid = xp[:, None] >= cut[None, :]
     win = (xs >= info["win_lo"]) & (xs <= info["win_hi"])
     ampl0 = max((float(np.median(ys[win])) - info["base"]) / 1.5, 30.0)
-    report = dict(edge=s * info["edge"], sigma=info["sigma"],
-                  window=tuple(sorted((s * info["win_lo"], s * info["win_hi"]))),
-                  onset=None if info["onset"] is None else s * info["onset"],
-                  doubling=doubling, margin=margin, ampl0=ampl0)
+    report = dict(
+        edge=s * info["edge"],
+        sigma=info["sigma"],
+        window=tuple(sorted((s * info["win_lo"], s * info["win_hi"]))),
+        onset=None if info["onset"] is None else s * info["onset"],
+        doubling=doubling,
+        margin=margin,
+        ampl0=ampl0,
+    )
     return valid, ampl0, report
 
 
@@ -387,7 +420,8 @@ def _model(ampl0, ampl_max=2.0):
     times ``ampl0``."""
     cfg = _cfg
     m = (aare.FallingScurve if sign else aare.RisingScurve)(
-        minimizer=minimizer, max_calls=max_calls, compute_errors=True)
+        minimizer=minimizer, max_calls=max_calls, compute_errors=True
+    )
     if not fit_baseline:
         m.FixParameter("p0", 0.0)
         m.FixParameter("p1", 0.0)
@@ -411,11 +445,14 @@ def _model(ampl0, ampl_max=2.0):
 def evaluate(thresholds, rec):
     """Model counts at ``thresholds`` for one fit record, baseline included."""
     th = np.asarray(thresholds, dtype=float)
-    return (scurve(th, 0.0, 0.0, float(rec["flex"]), float(rec["noise"]), float(rec["ampl"]), float(rec["cs"]))
-            + float(rec["p0"]) + float(rec["p1"]) * th)
+    return (
+        scurve(th, 0.0, 0.0, float(rec["flex"]), float(rec["noise"]), float(rec["ampl"]), float(rec["cs"]))
+        + float(rec["p0"])
+        + float(rec["p1"]) * th
+    )
 
 
-def fit_all(thresholds, data, chanmask=[]):
+def fit_all(thresholds, data, chanmask=()):
     """Fit every channel of ``data`` (nsteps, nchan).
 
     Returns flex, noise, ampl, cs, counts per channel, zero for channels in
@@ -426,7 +463,7 @@ def fit_all(thresholds, data, chanmask=[]):
     return rec["flex"], rec["noise"], rec["ampl"], rec["cs"], rec["counts"]
 
 
-def fit_all_records(thresholds, data, chanmask=[]):
+def fit_all_records(thresholds, data, chanmask=()):
     """As ``fit_all`` but returning one FIT_DTYPE record per channel,
     including the threshold range ``lo``..``hi`` that the fit used."""
     thr = np.asarray(thresholds, dtype=float)
@@ -438,7 +475,7 @@ def fit_all_records(thresholds, data, chanmask=[]):
     global last_auto_info
     ampl0 = cfg["ampl0"]
     ampl_max = 2.0
-    if ampl0 is None:                                    # noise cut from the data
+    if ampl0 is None:  # noise cut from the data
         ampl_max = AUTO_AMPL_MAX
         auto = auto_fit_range(thr, data)
         if auto is None:
@@ -448,26 +485,31 @@ def fit_all_records(thresholds, data, chanmask=[]):
             return np.zeros(nch, dtype=FIT_DTYPE)
         valid, ampl0, last_auto_info = auto
         a = last_auto_info
-        noise = (f"noise from {a['onset']:.0f}, doubles every {a['doubling']:.1f} DAC"
-                 if a["onset"] is not None and a["doubling"] else "no noise onset seen")
+        noise = (
+            f"noise from {a['onset']:.0f}, doubles every {a['doubling']:.1f} DAC"
+            if a["onset"] is not None and a["doubling"]
+            else "no noise onset seen"
+        )
         if verbose:
-            print(f"Automatic noise cut: edge {a['edge']:.0f} (width {a['sigma']:.0f}),"
-                  f" plateau window {a['window'][0]:.0f}..{a['window'][1]:.0f}, {noise},"
-                  f" margin {a['margin']:.0f} DAC, amplitude estimate {ampl0:.0f}")
+            print(
+                f"Automatic noise cut: edge {a['edge']:.0f} (width {a['sigma']:.0f}),"
+                f" plateau window {a['window'][0]:.0f}..{a['window'][1]:.0f}, {noise},"
+                f" margin {a['margin']:.0f} DAC, amplitude estimate {ampl0:.0f}"
+            )
     else:
         valid = fit_range(thr, data, 2 * ampl0)
     order = np.argsort(thr)
     x = thr[order]
-    y = np.ascontiguousarray(data[order].T, dtype=np.float64)        # (nchan, nsteps)
-    y_err = np.ascontiguousarray(valid[order].T, dtype=np.float64)   # 1 fitted, 0 left out
+    y = np.ascontiguousarray(data[order].T, dtype=np.float64)  # (nchan, nsteps)
+    y_err = np.ascontiguousarray(valid[order].T, dtype=np.float64)  # 1 fitted, 0 left out
     # The excluded points (the noise region) still feed aare's start-value
     # estimate, so clamp them to the nearest fitted value.
     for ich in range(nch):
         bad = y_err[ich] == 0
         if bad.any() and not bad.all():
             good = np.flatnonzero(~bad)
-            y[ich, :good[0]] = y[ich, good[0]]
-            y[ich, good[-1] + 1:] = y[ich, good[-1]]
+            y[ich, : good[0]] = y[ich, good[0]]
+            y[ich, good[-1] + 1 :] = y[ich, good[-1]]
 
     m = _model(ampl0, ampl_max)
     m.SetParLimits("mu", max(x[0] - 10, FLEX_LIMITS[0]), min(x[-1] + 10, FLEX_LIMITS[1]))
@@ -475,10 +517,13 @@ def fit_all_records(thresholds, data, chanmask=[]):
     par, err, chi2 = r["par"][0], r["par_err"][0], r["chi2"][0]
     p0, p1, mu, sigma, A, C = (par[:, i] for i in range(6))
 
-    free = [i for i, name in enumerate(m.GetParNames())
-            if not (name in ("p0", "p1") and not fit_baseline)
-            and not (name == "A" and cfg["fix_ampl"] is not None)
-            and not (name == "C" and cfg["fix_cs"] is not None)]
+    free = [
+        i
+        for i, name in enumerate(m.GetParNames())
+        if not (name in ("p0", "p1") and not fit_baseline)
+        and not (name == "A" and cfg["fix_ampl"] is not None)
+        and not (name == "C" and cfg["fix_cs"] is not None)
+    ]
     good = (chi2 > 0) & (A > 0) & ~(err[:, free] == 0).any(axis=1)
     if len(chanmask):
         good[np.asarray(list(chanmask), dtype=int)] = False

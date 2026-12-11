@@ -88,8 +88,14 @@ def read_vtrim(path):
     # the scan is walked from the baseline towards this end (see find_target_vtrim)
     end = float(values.min() if cfg["sign"] else values.max())
     fixed = run.read("vtrim", "fixed") if run.has("vtrim", "fixed") else np.zeros(len(per_channel), dtype=bool)
-    return dict(per_channel=per_channel, vtrim=run.read("vtrim", "vtrim"), masked=masked, fixed=fixed,
-                nsigma=float(cfg["nsigma_vtrim"]), end=end)
+    return dict(
+        per_channel=per_channel,
+        vtrim=run.read("vtrim", "vtrim"),
+        masked=masked,
+        fixed=fixed,
+        nsigma=float(cfg["nsigma_vtrim"]),
+        end=end,
+    )
 
 
 def spread(v):
@@ -108,8 +114,9 @@ def module_lines(ax, modules):
 
 
 def threshold_sets(before, after):
-    return [(v, label, color) for v, label, color in
-            ((before, "before", "C0"), (after, "after", "C3")) if v is not None]
+    return [
+        (v, label, color) for v, label, color in ((before, "before", "C0"), (after, "after", "C3")) if v is not None
+    ]
 
 
 def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
@@ -126,8 +133,14 @@ def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
     if after is not None:
         for imod in modules:
             if vth[imod] is not None:
-                ax.hlines(vth[imod], imod * NCHAN, (imod + 1) * NCHAN, color="k", lw=0.8,
-                          label="target threshold" if imod == modules[0] else None)
+                ax.hlines(
+                    vth[imod],
+                    imod * NCHAN,
+                    (imod + 1) * NCHAN,
+                    color="k",
+                    lw=0.8,
+                    label="target threshold" if imod == modules[0] else None,
+                )
     module_lines(ax, modules)
     ax.set_xlabel("Channel")
     ax.set_ylabel("Fitted threshold (DAC)")
@@ -140,15 +153,32 @@ def plot_threshold_per_channel(ax, before, after, vth, modules, sigma=False):
         box = dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1)
         for imod in modules:
             if vth[imod] is not None:
-                ax.annotate(f"vth {vth[imod]}", ((imod + 0.5) * NCHAN, 1), xycoords=ax.get_xaxis_transform(),
-                            xytext=(0, -5), textcoords="offset points", ha="center", va="top", color="k",
-                            fontsize=size, bbox=box)
-            for row, (v, label, color) in enumerate(reversed(sets)):
+                ax.annotate(
+                    f"vth {vth[imod]}",
+                    ((imod + 0.5) * NCHAN, 1),
+                    xycoords=ax.get_xaxis_transform(),
+                    xytext=(0, -5),
+                    textcoords="offset points",
+                    ha="center",
+                    va="top",
+                    color="k",
+                    fontsize=size,
+                    bbox=box,
+                )
+            for row, (v, _label, color) in enumerate(reversed(sets)):
                 fitted = v[imod][v[imod] > 0]
-                ax.annotate(f"σ {spread(fitted):.1f}" if len(fitted) else "σ –", ((imod + 0.5) * NCHAN, 0),
-                            xycoords=ax.get_xaxis_transform(), xytext=(0, 5 + row * line),
-                            textcoords="offset points", ha="center", va="bottom", color=color, fontsize=size,
-                            bbox=box)
+                ax.annotate(
+                    f"σ {spread(fitted):.1f}" if len(fitted) else "σ –",
+                    ((imod + 0.5) * NCHAN, 0),
+                    xycoords=ax.get_xaxis_transform(),
+                    xytext=(0, 5 + row * line),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    color=color,
+                    fontsize=size,
+                    bbox=box,
+                )
     if sets and sigma:
         ax.legend(markerscale=8, loc="lower left", bbox_to_anchor=(0, 1), ncol=3, frameon=False)
     elif sets:
@@ -165,6 +195,7 @@ def plot(before, after, vth, trimbits, serials, title, modules, chanmask=None):
     ``chanmask`` has the masked channels of every module: they are left out
     of the distribution of the trimbits."""
     import matplotlib.pyplot as plt
+
     nmod = len(modules)
     names = [f"{i}\n{serials[i]:04d}" for i in modules]
     sets = threshold_sets(before, after)
@@ -176,8 +207,14 @@ def plot(before, after, vth, trimbits, serials, title, modules, chanmask=None):
     mods = np.arange(nmod)
     width = 0.8 / max(len(sets), 1)
     for i, (v, label, color) in enumerate(sets):
-        ax.bar(mods + (i - (len(sets) - 1) / 2) * width, [spread(v[i][v[i] > 0]) for i in modules], width,
-               color=color, alpha=0.7, label=label)
+        ax.bar(
+            mods + (i - (len(sets) - 1) / 2) * width,
+            [spread(v[i][v[i] > 0]) for i in modules],
+            width,
+            color=color,
+            alpha=0.7,
+            label=label,
+        )
     ax.set_xticks(mods, names, fontsize=8)
     ax.set_xlabel("Module / serial number")
     ax.set_ylabel("Threshold spread (DAC, half 16-84% range)")
@@ -198,11 +235,15 @@ def plot(before, after, vth, trimbits, serials, title, modules, chanmask=None):
     ax = axes[1, 1]
     have = [imod for imod in modules if trimbits[imod] is not None]
     if have:
-        cmap = plt.get_cmap("tab20")      # 20 distinct colours, repeats beyond that
+        cmap = plt.get_cmap("tab20")  # 20 distinct colours, repeats beyond that
         chanmask = [[] for _ in trimbits] if chanmask is None else chanmask
-        ax.hist([unmasked(trimbits[i], chanmask[i]) for i in have], bins=np.arange(-0.5, 64), stacked=True,     # centred on the trimbits
-                color=[cmap(i % 20) for i in have],
-                label=[f"{i} ({serials[i]:04d})" for i in have])
+        ax.hist(
+            [unmasked(trimbits[i], chanmask[i]) for i in have],
+            bins=np.arange(-0.5, 64),
+            stacked=True,  # centred on the trimbits
+            color=[cmap(i % 20) for i in have],
+            label=[f"{i} ({serials[i]:04d})" for i in have],
+        )
         ax.legend(title="Module", fontsize=7, ncol=2)
     ax.set_xlim(-0.5, 63.5)
     ax.grid(True)
@@ -221,6 +262,7 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
     fitted threshold per module, before and after trimming. The histograms
     share both axes so the modules can be compared directly."""
     import matplotlib.pyplot as plt
+
     nmod = len(modules)
     sets = threshold_sets(before, after)
     ncol = min(nmod, 6 if nmod > 4 else nmod)
@@ -233,7 +275,7 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
     fitted = [v[modules][v[modules] > 0] for v, _, _ in sets]
     if fitted and sum(len(v) for v in fitted):
         allv = np.concatenate(fitted)
-        lo, hi = np.percentile(allv, [0.1, 99.9])       # a few stray channels do not set the range
+        lo, hi = np.percentile(allv, [0.1, 99.9])  # a few stray channels do not set the range
         bins = np.arange(np.floor(lo) - 4 * bin_width, np.ceil(hi) + 5 * bin_width, bin_width)
     else:
         bins = np.arange(0, 2 * bin_width, bin_width)
@@ -257,10 +299,13 @@ def plot_modules(before, after, vth, serials, title, modules, bin_width=2):
         if c == 0:
             ax.set_ylabel("Channels", fontsize=8)
     if first is not None:
-        first.set_ylim(top=first.get_ylim()[1] * 1.3)    # room for the legends
+        first.set_ylim(top=first.get_ylim()[1] * 1.3)  # room for the legends
 
-    fig.suptitle(f"Threshold dispersion per module, before (step 1) and after trimming (step 5): {title}\n"
-                 "legend: median and half 16-84% range, DAC; black line: target threshold", fontsize=10)
+    fig.suptitle(
+        f"Threshold dispersion per module, before (step 1) and after trimming (step 5): {title}\n"
+        "legend: median and half 16-84% range, DAC; black line: target threshold",
+        fontsize=10,
+    )
     fig.canvas.manager.set_window_title("Threshold dispersion per module")
     return fig
 
@@ -282,23 +327,44 @@ def plot_vtrim(vt, serials, title, modules):
     """The vtrim at which each channel reaches its target and the vtrim
     chosen for each module, the modules side by side."""
     import matplotlib.pyplot as plt
+
     nmod = len(modules)
-    fig, (ax, axn) = plt.subplots(2, 1, figsize=(min(max(0.7 * nmod + 2, 10), 18), 7.5), constrained_layout=True,
-                                  gridspec_kw=dict(height_ratios=[4, 1]))
+    fig, (ax, axn) = plt.subplots(
+        2,
+        1,
+        figsize=(min(max(0.7 * nmod + 2, 10), 18), 7.5),
+        constrained_layout=True,
+        gridspec_kw=dict(height_ratios=[4, 1]),
+    )
     nnever = []
     first = True
     for imod in modules:
         chan, cross, never, median, _ = vtrim_stats(vt, imod)
         x0 = imod * NCHAN
         chosen = vt["vtrim"][imod]
-        ax.plot(x0 + chan[~never], cross[~never], ".", markersize=1.2, color="C0",
-                label="channel reaches its target" if first else None)
-        ax.plot(x0 + chan[never], cross[never], "|", markersize=7, color="C1",
-                label="never reaches it" if first else None)
+        ax.plot(
+            x0 + chan[~never],
+            cross[~never],
+            ".",
+            markersize=1.2,
+            color="C0",
+            label="channel reaches its target" if first else None,
+        )
+        ax.plot(
+            x0 + chan[never], cross[never], "|", markersize=7, color="C1", label="never reaches it" if first else None
+        )
         ax.hlines(median, x0, x0 + NCHAN, color="k", lw=1.4, zorder=3, label="median of the module" if first else None)
         ax.hlines(chosen, x0, x0 + NCHAN, color="C3", lw=1.8, zorder=3, label="chosen vtrim" if first else None)
-        ax.annotate(f"{chosen}", (x0 + NCHAN / 2, chosen), xytext=(0, -3), textcoords="offset points",
-                    color="C3", ha="center", va="top", fontsize=7)
+        ax.annotate(
+            f"{chosen}",
+            (x0 + NCHAN / 2, chosen),
+            xytext=(0, -3),
+            textcoords="offset points",
+            color="C3",
+            ha="center",
+            va="top",
+            fontsize=7,
+        )
         nnever.append(int(never.sum()))
         first = False
     module_lines(ax, modules)
@@ -325,40 +391,71 @@ def plot_vtrim_module(vt, serials, title, imod):
     """One module: the vtrim at which each channel reaches its target, its
     distribution, and how the vtrim of the module follows from it."""
     import matplotlib.pyplot as plt
+
     chan, cross, never, median, sigma = vtrim_stats(vt, imod)
     chosen, nsigma = vt["vtrim"][imod], vt["nsigma"]
     fixed = bool(vt["fixed"][imod]) if "fixed" in vt else False
     cut = median - nsigma * sigma
     low = (cross < chosen) & ~never
     masked = np.flatnonzero(vt["masked"][imod])
-    fig, (ax, axh) = plt.subplots(1, 2, figsize=(13, 5.5), constrained_layout=True, sharey=True,
-                                  gridspec_kw=dict(width_ratios=[5, 1]))
+    fig, (ax, axh) = plt.subplots(
+        1, 2, figsize=(13, 5.5), constrained_layout=True, sharey=True, gridspec_kw=dict(width_ratios=[5, 1])
+    )
     ok = ~never & ~low
     ax.plot(chan[ok], cross[ok], ".", markersize=3, color="C0", label="channel reaches its target")
-    ax.plot(chan[low], cross[low], "o", markersize=5, mfc="none", color="C4",
-            label=f"reaches it below the chosen vtrim: {low.sum()}")
-    ax.plot(chan[never], cross[never], "|", markersize=8, color="C1",
-            label=f"never reaches it (end of the scan): {never.sum()}")
+    ax.plot(
+        chan[low],
+        cross[low],
+        "o",
+        markersize=5,
+        mfc="none",
+        color="C4",
+        label=f"reaches it below the chosen vtrim: {low.sum()}",
+    )
+    ax.plot(
+        chan[never],
+        cross[never],
+        "|",
+        markersize=8,
+        color="C1",
+        label=f"never reaches it (end of the scan): {never.sum()}",
+    )
     ax.plot(masked, np.full(len(masked), chosen), "x", color="k", markersize=6, label=f"masked: {len(masked)}")
     for a in (ax, axh):
         labels = a is ax
-        a.axhspan(median - sigma, median + sigma, color="0.6", alpha=0.25, lw=0,
-                  label=f"median ± σ, σ = {sigma:.0f}" if labels else None)
+        a.axhspan(
+            median - sigma,
+            median + sigma,
+            color="0.6",
+            alpha=0.25,
+            lw=0,
+            label=f"median ± σ, σ = {sigma:.0f}" if labels else None,
+        )
         a.axhline(median, color="k", lw=1.2, label=f"median {median:.0f}" if labels else None)
         a.axhline(cut, color="C3", lw=1, ls=":", label=f"median − {nsigma:g}σ = {cut:.0f}" if labels else None)
-        a.axhline(chosen, color="C3", lw=1.8, label=f"{'fixed' if fixed else 'chosen'} vtrim {chosen}" if labels else None)
+        a.axhline(
+            chosen, color="C3", lw=1.8, label=f"{'fixed' if fixed else 'chosen'} vtrim {chosen}" if labels else None
+        )
     ax.set_xlim(-NCHAN * 0.02, NCHAN * 1.02)
     ax.set_xlabel("Channel")
     ax.set_ylabel("Vtrim where the channel reaches its target (DAC)")
-    fig.legend(loc="outside lower center", fontsize=8, ncol=4)      # below, not over the channels
+    fig.legend(loc="outside lower center", fontsize=8, ncol=4)  # below, not over the channels
     if len(cross):
         step = np.diff(np.unique(cross)).min() if len(np.unique(cross)) > 1 else 1.0
-        axh.hist(cross, bins=np.arange(cross.min() - step / 2, cross.max() + step, step),
-                 orientation="horizontal", color="C0", alpha=0.7)
+        axh.hist(
+            cross,
+            bins=np.arange(cross.min() - step / 2, cross.max() + step, step),
+            orientation="horizontal",
+            color="C0",
+            alpha=0.7,
+        )
     axh.set_xlabel("Channels")
-    how = ("the vtrim is fixed in the configuration" if fixed else
-           f"chosen vtrim: median − {nsigma:g}σ of the channels that reach their target,"
-           " but not below the lowest of them")
+    how = (
+        "the vtrim is fixed in the configuration"
+        if fixed
+        else f"chosen vtrim: median − {nsigma:g}σ of the channels that reach their target,"
+        " but not below the lowest of them"
+    )
     fig.suptitle(f"Vtrim of module {imod} ({serials[imod]:04d}) (step 2): {title}\n{how}")
     fig.canvas.manager.set_window_title(f"Vtrim of module {imod}")
     return fig
@@ -379,7 +476,7 @@ def plot_run(path, skip=(), save=None, vtrim=None):
     try:
         title, serials, before, after, vth, trimbits = read_run_file(path)
     except (OSError, KeyError) as e:
-        raise SystemExit(f"cannot read {path} as a trimming run file: {e}")
+        raise SystemExit(f"cannot read {path} as a trimming run file: {e}") from None
     nmod = len(serials)
     modules = [i for i in range(nmod) if i not in skip]
     if not modules:
@@ -394,8 +491,9 @@ def plot_run(path, skip=(), save=None, vtrim=None):
         vt = read_vtrim(path)
         if vt is None:
             if TrimRun(path).has("vtrim", "vtrim"):
-                raise SystemExit(f"{path.name} has no vtrim scan to show: the vtrim of every module is fixed in"
-                                 " the configuration")
+                raise SystemExit(
+                    f"{path.name} has no vtrim scan to show: the vtrim of every module is fixed in the configuration"
+                )
             raise SystemExit(f"{path.name} has no vtrim results (step 2)")
         figures = [("", plot_vtrim(vt, serials, title, modules))]
         figures += [(f"_m{imod:02d}", plot_vtrim_module(vt, serials, title, imod)) for imod in sorted(set(vtrim))]
@@ -406,8 +504,10 @@ def plot_run(path, skip=(), save=None, vtrim=None):
             print("no fits after trimming found")
         if all(tb is None for tb in trimbits):
             print("no trimbits found")
-        figures = [("", plot(before, after, vth, trimbits, serials, title, modules, TrimRun(path).chanmask)),
-                   ("_modules", plot_modules(before, after, vth, serials, title, modules))]
+        figures = [
+            ("", plot(before, after, vth, trimbits, serials, title, modules, TrimRun(path).chanmask)),
+            ("_modules", plot_modules(before, after, vth, serials, title, modules)),
+        ]
     if save:
         save = Path(save).expanduser().absolute()
         files = [save.with_name(f"{save.stem}{ending}{save.suffix}") for ending, _ in figures]
@@ -415,6 +515,6 @@ def plot_run(path, skip=(), save=None, vtrim=None):
             try:
                 figure.savefig(file, dpi=120)
             except OSError as e:
-                raise SystemExit(f"cannot write the figure {file}: {e.strerror or e}")
+                raise SystemExit(f"cannot write the figure {file}: {e.strerror or e}") from None
         print("wrote", ", ".join(str(file) for file in files))
     return tuple(figure for _, figure in figures)

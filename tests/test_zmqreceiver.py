@@ -54,7 +54,7 @@ def test_frame_end_message_and_incomplete_image(stream):
     data, got = send_until_received(pub, rx, header, counts.tobytes())
     assert got == header and data.dtype == np.uint32
     np.testing.assert_array_equal(data, counts)
-    while rx.receive_one_frame()[1] is not None:      # what was sent before the subscription was there
+    while rx.receive_one_frame()[1] is not None:  # what was sent before the subscription was there
         pass
 
     pub.send_json({"data": 0, "frameIndex": -1})
@@ -64,4 +64,4 @@ def test_frame_end_message_and_incomplete_image(stream):
     pub.send(counts.tobytes())
     data, got = rx.receive_one_frame()
     assert data is None and got["completeImage"] == 0
-    assert rx.receive_one_frame() == (None, None)     # the data part was taken off the stream too
+    assert rx.receive_one_frame() == (None, None)  # the data part was taken off the stream too

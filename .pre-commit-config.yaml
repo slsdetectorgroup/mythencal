@@ -1,0 +1,9 @@
+# Lints and formats the staged files with ruff before a commit: `pre-commit install` once per clone.
+# The version is the one that the lint job of .github/workflows/ci.yml installs.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format

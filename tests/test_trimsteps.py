@@ -1,5 +1,6 @@
 """The trimming steps on a simulated detector (fakedetector.py): the whole
 trimming, single steps run again, and the analysis without detector."""
+
 import contextlib
 import io
 import shutil
@@ -9,9 +10,10 @@ import numpy as np
 import pytest
 
 from fakedetector import FakeMythen3, wrap
-from mythencal import cli, fit_scurve as fsc
+from mythencal import cli
+from mythencal import fit_scurve as fsc
 from mythencal.trimming import acquire, analysis, plot, report, trimfile
-from mythencal.trimming.run import TrimRun, StepError, STEPS
+from mythencal.trimming.run import STEPS, StepError, TrimRun
 
 NMOD = 2
 
@@ -45,8 +47,11 @@ def trimmed(tmp_path_factory):
         run = quiet(acquire.new_run, wrap(d), "fake", 1400, 900, -5, None, 3, [[] for _ in range(NMOD)])
         quiet(acquire.run_steps, wrap(d), rx, run, plot=False)
     # the target thresholds (3 counters, nmod), vtrim (nmod) and the trimbits (3*1280, nmod)
-    result = (np.repeat(run.read("threshold", "vth")[None, :], 3, axis=0), run.read("vtrim", "vtrim"),
-              np.repeat(run.read("trimbits", "trimbits"), 3, axis=1).T)
+    result = (
+        np.repeat(run.read("threshold", "vth")[None, :], 3, axis=0),
+        run.read("vtrim", "vtrim"),
+        np.repeat(run.read("trimbits", "trimbits"), 3, axis=1).T,
+    )
     return folder, d, result
 
 
@@ -71,9 +76,9 @@ def test_trim_runs_all_steps_and_trims(trimmed):
     assert (before > 0).mean() > 0.99 and (after > 0).mean() > 0.99
     for imod in range(NMOD):
         b, a = before[imod][before[imod] > 0], after[imod][after[imod] > 0]
-        assert 15 < b.std() < 25                         # the simulated spread
-        assert a.std() < b.std() / 4                     # trimmed
-        assert abs(np.median(a) - vth[0, imod]) < 5      # onto the target threshold
+        assert 15 < b.std() < 25  # the simulated spread
+        assert a.std() < b.std() / 4  # trimmed
+        assert abs(np.median(a) - vth[0, imod]) < 5  # onto the target threshold
         assert abs(np.median(b) - np.median(d.flex[imod])) < 2
 
     # scans are in the run file, the receiver wrote nothing
@@ -111,8 +116,17 @@ def test_config_is_recorded_from_the_detector(trimmed):
 
 def test_analysis_from_the_file_reproduces_the_results(trimmed, tmp_path):
     run = copy_of(trimmed, tmp_path)
-    ref = {(s, n): run.read(s, n) for s, n in (("threshold", "vth"), ("threshold", "counts"), ("threshold", "fit"),
-                                                 ("vtrim", "vtrim"), ("trimbits", "trimbits"), ("verify", "fit"))}
+    ref = {
+        (s, n): run.read(s, n)
+        for s, n in (
+            ("threshold", "vth"),
+            ("threshold", "counts"),
+            ("threshold", "fit"),
+            ("vtrim", "vtrim"),
+            ("trimbits", "trimbits"),
+            ("verify", "fit"),
+        )
+    }
     quiet(analysis.analyze, run)
     for (step, name), value in ref.items():
         np.testing.assert_array_equal(run.read(step, name), value)
@@ -123,15 +137,16 @@ def test_analysis_from_the_file_reproduces_the_results(trimmed, tmp_path):
 
 def test_failed_fits_are_masked_on_request(trimmed, tmp_path, capsys):
     import h5py
+
     run = copy_of(trimmed, tmp_path)
     dead = [5, 6, 7, 300]
     with h5py.File(run.path, "a") as f:
         data = f["threshold/data"][...]
-        data[1][:, dead] = 0                                  # channels without counts: no S-curve to fit
+        data[1][:, dead] = 0  # channels without counts: no S-curve to fit
         f["threshold/data"][...] = data
     run.set_chanmask([[0, 1], [300]])
 
-    analysis.analyze_step(run, "threshold")                   # without the key they only count as not fitted
+    analysis.analyze_step(run, "threshold")  # without the key they only count as not fitted
     assert "mask_failed_fits" not in capsys.readouterr().out
     assert not run.read("threshold", "failed").any() and run.chanmask == [[0, 1], [300]]
     assert (run.read("threshold", "fit")["flex"][1, dead] == 0).all()
@@ -147,9 +162,9 @@ def test_failed_fits_are_masked_on_request(trimmed, tmp_path, capsys):
     assert f"{sum(map(len, added))} channels whose fit failed were added to the mask" in out
     assert f"  1 = {report.chanmask_entry(added[1])}\n" in out
     table = [line.split() for line in out.splitlines() if line.split()[:1] in (["0"], ["1"]) and "=" not in line]
-    assert [int(row[2]) for row in table] == [len(a) for a in added]       # the table still says they have no fit
+    assert [int(row[2]) for row in table] == [len(a) for a in added]  # the table still says they have no fit
 
-    analysis.analyze_step(run, "threshold")                   # again: the same channels, they are fitted anew
+    analysis.analyze_step(run, "threshold")  # again: the same channels, they are fitted anew
     assert run.chanmask == nofit
     run.set_config(mask_failed_fits=False)
     analysis.analyze_step(run, "threshold")
@@ -167,7 +182,7 @@ def test_changed_cut_makes_later_scans_unusable(trimmed, tmp_path):
         quiet(analysis.analyze_step, run, "vtrim")
     with pytest.raises(StepError, match="'vtrim' has results from before"):
         quiet(analysis.analyze_step, run, "trimbits")
-    quiet(analysis.analyze_step, run, "vtrim", force=True)      # at one's own risk
+    quiet(analysis.analyze_step, run, "vtrim", force=True)  # at one's own risk
     assert run.status("vtrim") == "done"
 
 
@@ -175,13 +190,13 @@ def test_steps_run_again_on_a_fresh_detector(trimmed, tmp_path):
     """A new process: nothing on the detector is as the trimming left it."""
     run = copy_of(trimmed, tmp_path)
     tb_first = run.read("trimbits", "trimbits")
-    d, rx = detector(tmp_path, seed=0)              # the same detector, switched on again
+    d, rx = detector(tmp_path, seed=0)  # the same detector, switched on again
     d.highvoltage, d.exptime = 0, 5.0
     quiet(acquire.run_steps, wrap(d), rx, run, ["trimbits"], plot=False)
     assert d.highvoltage == 200 and d.exptime == 0.0 and d.getGainCaps()[0] == 2176
     assert [run.status(s) for s in STEPS] == ["done", "done", "done", "stale", "stale"]
     tb = run.read("trimbits", "trimbits")
-    assert np.abs(tb - tb_first).max() <= 6 and (tb == tb_first).mean() > 0.3   # same up to counting noise
+    assert np.abs(tb - tb_first).max() <= 6 and (tb == tb_first).mean() > 0.3  # same up to counting noise
 
     with pytest.raises(StepError, match="'trimfile' has results from before"):
         quiet(acquire.run_steps, wrap(d), rx, run, ["verify"], plot=False)
@@ -257,7 +272,7 @@ def test_frame_after_the_timeout_is_stored(tmp_path, capsys):
     assert "step 40 module 1: no frame within the timeout" in out and "lost and are zero" not in out
     values, data, valid = run.read_scan("threshold")
     assert valid.all() and (data[1, 40] > 0).any() and (data[1, -1] > 0).any()
-    assert d._queue == [[], []]                       # the end-of-acquisition messages were taken too
+    assert d._queue == [[], []]  # the end-of-acquisition messages were taken too
 
 
 def test_frame_that_never_comes_is_marked(tmp_path, capsys):
@@ -304,10 +319,11 @@ def test_raw_files_on_request(tmp_path):
 def test_trimbit_histograms_leave_out_the_masked_channels(trimmed, tmp_path):
     import h5py
     import matplotlib.pyplot as plt
+
     run = copy_of(trimmed, tmp_path)
-    run.set_chanmask([list(range(100)), []])                  # of the configuration
+    run.set_chanmask([list(range(100)), []])  # of the configuration
     failed = np.zeros((NMOD, 1280), dtype=bool)
-    failed[1, [7, 8]] = True                                  # of mask_failed_fits
+    failed[1, [7, 8]] = True  # of mask_failed_fits
     with h5py.File(run.path, "a") as f:
         f["threshold/failed"][...] = failed
     assert [len(c) for c in run.chanmask] == [100, 2]
@@ -325,7 +341,7 @@ def test_trimbit_histograms_leave_out_the_masked_channels(trimmed, tmp_path):
     ax = plt.figure(plt.get_fignums()[-1]).axes[0]
     assert heights(ax)[:NMOD] == [1280 - 100, 1280 - 2]
     assert ax.get_xlim() == (-0.5, 63.5) and ax.xaxis.get_gridlines()[0].get_visible()
-    edges = ax.patches[0].get_data().edges                    # the bins are centred on the trimbits
+    edges = ax.patches[0].get_data().edges  # the bins are centred on the trimbits
     assert edges[0] == -0.5 and edges[-1] == 63.5 and len(edges) == 65
     plt.close("all")
 

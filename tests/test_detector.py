@@ -1,8 +1,8 @@
 """The parts of the detector interface that the simulated trimming does not use."""
 
 from fakedetector import FakeMythen3, wrap
-from mythencal.trimming.detector import GAIN_CAPS
 from mythencal.trimming.config import GAINS
+from mythencal.trimming.detector import GAIN_CAPS
 
 
 def test_zmq_endpoints_of_one_and_of_several_modules():

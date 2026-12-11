@@ -14,6 +14,7 @@ Setting ``settings`` puts vth1-3 and vtrim back to their defaults, as loading
 settings on the real detector may: a step that relies on dacs set before it
 configured the detector fails here.
 """
+
 import enum
 import types
 from pathlib import Path
@@ -49,13 +50,15 @@ class scanParameters:
     enable = 0
 
 
-SLS = types.SimpleNamespace(runStatus=runStatus, detectorSettings=detectorSettings, M3_GainCaps=M3_GainCaps,
-                            scanParameters=scanParameters)
+SLS = types.SimpleNamespace(
+    runStatus=runStatus, detectorSettings=detectorSettings, M3_GainCaps=M3_GainCaps, scanParameters=scanParameters
+)
 
 
 def wrap(d):
     """The Detector of the trimming on a FakeMythen3."""
     return Detector(d, sls=SLS)
+
 
 NCHAN = 1280
 NDAC = 16
@@ -64,7 +67,7 @@ DAC_DEFAULT = 2800
 
 class _Dac:
     def __init__(self, values):
-        self._v = values                      # view of one row of the dac array
+        self._v = values  # view of one row of the dac array
 
     def __getitem__(self, i):
         return int(self._v[i])
@@ -135,13 +138,13 @@ class FakeMythen3:
         self._receiving = False
         self._lose = set(lose)
         self._rng = rng
-        self.log = []                         # (what, value) of the calls worth checking
+        self.log = []  # (what, value) of the calls worth checking
         # the detector itself
-        self.flex = (1160 + rng.normal(0, 8, nmod)[:, None] + rng.normal(0, spread, (nmod, NCHAN)))
+        self.flex = 1160 + rng.normal(0, 8, nmod)[:, None] + rng.normal(0, spread, (nmod, NCHAN))
         self.plateau = plateau * rng.normal(1, 0.05, (nmod, NCHAN))
         self.noise = noise
-        self.dead = []                        # (module, channel) that never count
-        self.exposures = []                   # exposure time of every frame taken
+        self.dead = []  # (module, channel) that never count
+        self.exposures = []  # exposure time of every frame taken
 
     # ------------------------------------------------------------ interface
     def receivers(self):
@@ -204,7 +207,7 @@ class FakeMythen3:
 
     def stopReceiver(self):
         self._receiving = False
-        for q in self._queue:                 # the end-of-acquisition message
+        for q in self._queue:  # the end-of-acquisition message
             q.append((None, {"frameIndex": -1, "data": 0}))
 
     def startDetector(self):
@@ -230,8 +233,12 @@ class FakeMythen3:
             vth = (self.dacs.vth1, self.dacs.vth2, self.dacs.vth3)[ic][imod]
             shift = self._trimbits[imod, :, ic] * self.trim_step(imod)
             flex = self.flex[imod] + shift
-            mean = (0.5 * self.plateau[imod] * (1 + erf((flex - vth) / (self.noise * np.sqrt(2))))
-                    * (1 + 0.0005 * np.clip(flex - vth, 0, None)))
+            mean = (
+                0.5
+                * self.plateau[imod]
+                * (1 + erf((flex - vth) / (self.noise * np.sqrt(2))))
+                * (1 + 0.0005 * np.clip(flex - vth, 0, None))
+            )
             mean = mean + 1e5 * np.exp(-np.clip(vth - shift - 850, -100, None) / 15)
             if self.reference_exptime:
                 mean = mean * self.exptime / self.reference_exptime

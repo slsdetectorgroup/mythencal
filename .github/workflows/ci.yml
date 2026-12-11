@@ -1,4 +1,4 @@
-# Builds the sdist and the wheel, then runs the tests against the built wheel.
+# Checks the code with ruff; builds the sdist and the wheel, then runs the tests against the built wheel.
 name: CI
 on:
   push:
@@ -12,6 +12,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # checks only, nothing is fixed here; the version is the one of .pre-commit-config.yaml
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.x
+      - run: pip install ruff==0.17.7
+      - run: ruff check --output-format=github .
+      - run: ruff format --check --diff .
   build:
     runs-on: ubuntu-latest
     steps:

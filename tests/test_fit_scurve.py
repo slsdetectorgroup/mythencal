@@ -28,7 +28,7 @@ def synthetic(thr, sgn, nch=60, seed=0, poisson=False):
     cs = rng.normal(0.004, 0.001, nch).clip(0.0005)
     y = model(thr, flex, noise, A, cs, sgn)
     edge = 920 if sgn else 1380
-    y = y + 3e5 * np.exp(-np.abs(thr[:, None] - edge) / 1.5)   # steep, so the fitted range is clean
+    y = y + 3e5 * np.exp(-np.abs(thr[:, None] - edge) / 1.5)  # steep, so the fitted range is clean
     if poisson:
         y = rng.poisson(np.clip(y, 0, None))
     y = np.rint(y).astype(np.int32)
@@ -59,7 +59,7 @@ def reset_sign():
 def test_recovers_parameters_and_rejects_bad_channels(thr, sgn):
     data, flex, noise, A, cs = synthetic(thr, sgn)
     fsc.sign = sgn
-    fsc.fit_baseline = False         # the data has no baseline
+    fsc.fit_baseline = False  # the data has no baseline
     fsc.init_params(1500, 3000)
     f, n, a, c, counts = fsc.fit_all(thr, data, [])
     assert not f[:6].any(), "dead and hot channels must be rejected"
@@ -84,14 +84,16 @@ def test_fit_range_cuts_before_the_noise():
     valid = fsc.fit_range(THR_DESC, data, 6000)
     ch = 10
     first_bad = np.flatnonzero(data[:, ch] > 6000)[0]
-    assert valid[:first_bad - 3, ch].all()
-    assert not valid[first_bad - 1:, ch].any()
+    assert valid[: first_bad - 3, ch].all()
+    assert not valid[first_bad - 1 :, ch].any()
     assert not valid[-1].any()
 
 
 def test_fixed_amplitude_and_chargesharing():
     thr = THR_DESC
-    y = np.rint(model(thr, np.array([1150.0]), np.array([30.0]), np.array([2000.0]), np.array([0.0]), True)).astype(np.int32)
+    y = np.rint(model(thr, np.array([1150.0]), np.array([30.0]), np.array([2000.0]), np.array([0.0]), True)).astype(
+        np.int32
+    )
     fsc.init_params(1500, 2000)
     fsc.init_fix_cs(0)
     fsc.init_fix_ampl(2000)
@@ -101,7 +103,7 @@ def test_fixed_amplitude_and_chargesharing():
 
 def test_matches_lmfit_on_a_real_scan():
     ref = np.load(DATA / "mythen3_thrscan_lmfit.npz")
-    fsc.fit_baseline = False         # the model of the lmfit version
+    fsc.fit_baseline = False  # the model of the lmfit version
     fsc.init_params(1500, 3000)
     flex, noise, ampl, cs, counts = fsc.fit_all(ref["thr"], ref["data"], [])
     rejected_old = ref["flex"] == 0
@@ -123,15 +125,17 @@ def test_records_carry_the_fitted_range_and_evaluate_matches_the_model():
     assert rec.dtype == fsc.FIT_DTYPE
     good = rec["flex"] > 0
     assert not good[:6].any() and good[6:].all()
-    assert (rec["hi"][good] == 1400).all()                      # the baseline end is always fitted
-    assert (rec["lo"][good] > 900).all()                        # the noise end is cut away
+    assert (rec["hi"][good] == 1400).all()  # the baseline end is always fitted
+    assert (rec["lo"][good] > 900).all()  # the noise end is cut away
     assert (rec[~good]["lo"] == 0).all() and (rec[~good]["hi"] == 0).all()
-    assert not rec["p0"].any() and not rec["p1"].any()          # the baseline is fixed at zero
+    assert not rec["p0"].any() and not rec["p1"].any()  # the baseline is fixed at zero
     valid = fsc.fit_range(THR_DESC, data, 6000)
     np.testing.assert_array_equal(rec["lo"][good], [THR_DESC[valid[:, i]].min() for i in np.flatnonzero(good)])
     y = fsc.evaluate(THR_DESC, rec[6])
-    np.testing.assert_allclose(y, fsc.scurve(THR_DESC.astype(float), 0, 0, rec["flex"][6], rec["noise"][6], rec["ampl"][6], rec["cs"][6]))
-    f, n, a, c, counts = fsc.fit_all(THR_DESC, data, [])     # the tuple API is the same records
+    np.testing.assert_allclose(
+        y, fsc.scurve(THR_DESC.astype(float), 0, 0, rec["flex"][6], rec["noise"][6], rec["ampl"][6], rec["cs"][6])
+    )
+    f, n, a, c, counts = fsc.fit_all(THR_DESC, data, [])  # the tuple API is the same records
     np.testing.assert_array_equal(f, rec["flex"])
 
 
@@ -153,7 +157,7 @@ def test_free_baseline_is_part_of_the_target_counts(thr, sgn):
     valid = fsc.fit_range(thr, data, 6000)[:, 6]
     truth = model(thr, flex[:1], noise[:1], A[:1], cs[:1], sgn)[:, 0] + p0 + p1 * thr
     assert np.abs(fsc.evaluate(thr, rec[6]) - truth)[valid].max() < 1
-    f, n, a, c, counts = fsc.fit_all(thr, data, [])          # the tuple API carries the same target
+    f, n, a, c, counts = fsc.fit_all(thr, data, [])  # the tuple API carries the same target
     np.testing.assert_array_equal(counts, rec["counts"])
 
 
@@ -167,8 +171,7 @@ def noisy_scan(thr, sgn, seed=3, nch=400, doubling=5.0):
     noise = rng.normal(37, 2, nch)
     A = np.linspace(400, 2000, nch)
     cs = rng.normal(0.003, 0.0004, nch).clip(0.001)
-    s = 1 if sgn else -1
-    x = thr if sgn else 2300 - thr                      # mirror for rising S-curves
+    x = thr if sgn else 2300 - thr  # mirror for rising S-curves
     y = model(x, flex, noise, A, cs, True) + 0.08 * A
     onset = 920 + 0.5 * (flex - 1160) + rng.normal(0, 9, nch)
     y = y + np.minimum(300 * 2.0 ** ((onset - x[:, None]) / doubling), 3e6)
@@ -201,7 +204,7 @@ def test_expected_plateau_cut_is_biased_where_the_automatic_one_is_not():
     data, flex, _ = noisy_scan(THR_DESC, True)
     fsc.init_params(1500)
     auto = fsc.fit_all_records(THR_DESC, data)
-    fsc.init_params(1500, 4000)                         # generous plateau: noise points get in
+    fsc.init_params(1500, 4000)  # generous plateau: noise points get in
     fixed = fsc.fit_all_records(THR_DESC, data)
     both = (auto["flex"] > 0) & (fixed["flex"] > 0)
     assert np.median((fixed["flex"] - flex)[both]) > 2
@@ -210,7 +213,7 @@ def test_expected_plateau_cut_is_biased_where_the_automatic_one_is_not():
 
 
 def test_automatic_cut_keeps_a_scan_without_noise_whole():
-    data, flex, _ = noisy_scan(np.arange(1400, 1000 - 5, -5), True)     # stops before the noise
+    data, flex, _ = noisy_scan(np.arange(1400, 1000 - 5, -5), True)  # stops before the noise
     fsc.init_params(1500)
     rec = fsc.fit_all_records(np.arange(1400, 1000 - 5, -5), data)
     good = rec["flex"] > 0
@@ -229,13 +232,13 @@ def test_automatic_cut_ignores_bursts_on_the_baseline(sgn, dense):
     rng = np.random.default_rng(5)
     nch = 300
     flex = rng.normal(1370, 23, nch)
-    x = thr if sgn else 2700 - thr                       # mirror for rising S-curves
+    x = thr if sgn else 2700 - thr  # mirror for rising S-curves
     y = model(x, flex, rng.normal(39, 2, nch), rng.normal(2500, 200, nch), 0.003, True) + 1
-    towards_plateau = np.argsort(-x)                     # frame numbers, from the baseline end
-    if dense:                                            # half the baseline frames, from the first one on
+    towards_plateau = np.argsort(-x)  # frame numbers, from the baseline end
+    if dense:  # half the baseline frames, from the first one on
         burst = (x > 1500) & (rng.random(len(thr)) < 0.5)
         burst[towards_plateau[0]] = True
-    else:                                                # a few, single or two in a row, none at the start
+    else:  # a few, single or two in a row, none at the start
         burst = np.zeros(len(thr), dtype=bool)
         burst[towards_plateau[[20, 21, 27, 33, 34]]] = True
     data = rng.poisson(y + 25 * burst[:, None]).astype(np.int32)
@@ -258,7 +261,7 @@ def test_automatic_cut_fits_channels_with_twice_the_counts():
     edges = [0, data.shape[1] - 1]
     middle = data.shape[1] // 2
     rng = np.random.default_rng(7)
-    for ich in edges:                                    # the median channel, with 2.3 times the counts
+    for ich in edges:  # the median channel, with 2.3 times the counts
         data[:, ich] = rng.poisson(2.3 * data[:, middle])
     fsc.init_params(1500)
     rec = fsc.fit_all_records(thr, data)
@@ -299,9 +302,69 @@ def test_init_params_selects_the_cut(capsys):
 
 
 # median counts of a 5 ms threshold scan from 1600 to 1300 in steps of 5 DAC, above the edge
-BASELINE_5MS = [6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 11, 12, 12,
-                12, 12, 13, 13, 13, 13, 14, 14, 14, 15, 15, 15, 16, 16, 16, 17, 17, 17, 17, 18, 18, 19, 20, 20, 20,
-                20, 22, 22, 23, 24, 25]
+BASELINE_5MS = [
+    6,
+    6,
+    6,
+    6,
+    6,
+    7,
+    7,
+    7,
+    7,
+    7,
+    8,
+    8,
+    8,
+    8,
+    8,
+    9,
+    9,
+    9,
+    9,
+    10,
+    10,
+    10,
+    10,
+    11,
+    11,
+    11,
+    11,
+    11,
+    12,
+    12,
+    12,
+    12,
+    13,
+    13,
+    13,
+    13,
+    14,
+    14,
+    14,
+    15,
+    15,
+    15,
+    16,
+    16,
+    16,
+    17,
+    17,
+    17,
+    17,
+    18,
+    18,
+    19,
+    20,
+    20,
+    20,
+    20,
+    22,
+    22,
+    23,
+    24,
+    25,
+]
 
 
 @pytest.mark.parametrize("sgn", [True, False])
@@ -312,13 +375,13 @@ def test_automatic_cut_with_few_counts_on_a_rising_baseline(sgn):
     fsc.sign = sgn
     rng = np.random.default_rng(11)
     x = np.arange(1600.0, 895.0, -5.0)
-    thr = x if sgn else 2500.0 - x                       # the same curve mirrored for the other sign
+    thr = x if sgn else 2500.0 - x  # the same curve mirrored for the other sign
     nch = 1280
     flex = rng.normal(1190, 20, nch)
     nbase = len(BASELINE_5MS)
     data = rng.poisson(model(x, flex, 40.0, 580.0, 0.0038, True) + 25.0)
     scatter = rng.integers(-2, 3, (nbase, nch))
-    scatter[:, :nch // 2 + 1] = 0                        # more than half without: the median is the recorded one
+    scatter[:, : nch // 2 + 1] = 0  # more than half without: the median is the recorded one
     data[:nbase] = np.maximum(np.asarray(BASELINE_5MS)[:, None] + scatter, 0)
     assert (np.median(data[:nbase], axis=1) == BASELINE_5MS).all()
     fsc.init_params(1500.0)
@@ -339,7 +402,7 @@ def test_automatic_cut_with_the_edge_close_to_the_noise(sgn, monkeypatch):
     fsc.sign = sgn
     rng = np.random.default_rng(13)
     x = np.arange(1300.0, 775.0, -15.0)
-    thr = x if sgn else 2100.0 - x                       # the same curve mirrored for the other sign
+    thr = x if sgn else 2100.0 - x  # the same curve mirrored for the other sign
     nch = 400
     flex = rng.normal(1055, 21, nch)
     y = model(x, flex, 35.0, 1000.0, 0.008, True) + 850 - 0.6 * x[:, None]
@@ -370,11 +433,11 @@ def test_automatic_cut_with_a_step_in_front_of_the_edge(sgn, noise):
     fsc.sign = sgn
     rng = np.random.default_rng(17)
     x = np.arange(2500.0, (1295.0 if noise else 1695.0), -5.0)
-    thr = x if sgn else 4000.0 - x                       # the same curve mirrored for the other sign
+    thr = x if sgn else 4000.0 - x  # the same curve mirrored for the other sign
     nch = 400
     flex = rng.normal(2075, 12, nch)
     y = model(x, flex, 48.0, 1500.0, 0.0009, True) + model(x, flex + 245, 50.0, 150.0, 0.006, True)
-    if noise:                                            # the whole peak: up by a factor 200 and down again
+    if noise:  # the whole peak: up by a factor 200 and down again
         onset = 1450 + rng.normal(0, 9, nch)
         y = y + np.minimum(300 * 2.0 ** ((onset - x[:, None]) / 9.0), 4e5) * np.clip((x[:, None] - 1295) / 40, 0, 1)
     data = rng.poisson(np.clip(y, 0, None)).astype(np.int32)

@@ -47,6 +47,7 @@ class NoTrimFiles(CopyError):
 class Source:
     """The trimbit files of one run: ``files`` are (module number or None,
     serial number, path), ``base`` the name they share."""
+
     base: str
     folder: Path
     files: list = field(default_factory=list)
@@ -57,11 +58,14 @@ def destination_folder(base, output):
     """<output>/<settings>/<energy>eV for trimbit files named ``base``."""
     m = RUN_NAME.fullmatch(base)
     if not m:
-        raise CopyError(f"cannot tell the settings and the energy from the name {base}: expected"
-                        " <settings>_<gain>_<energy>eV_<findex>")
+        raise CopyError(
+            f"cannot tell the settings and the energy from the name {base}: expected"
+            " <settings>_<gain>_<energy>eV_<findex>"
+        )
     if m["settings"] not in trimconfig.SETTINGS:
-        raise CopyError(f"{base}: unknown settings '{m['settings']}', the settings are"
-                        f" {', '.join(trimconfig.SETTINGS)}")
+        raise CopyError(
+            f"{base}: unknown settings '{m['settings']}', the settings are {', '.join(trimconfig.SETTINGS)}"
+        )
     return Path(output) / m["settings"] / f"{int(round(float(m['energy'])))}eV"
 
 
@@ -75,13 +79,15 @@ def _run_source(path):
         serials = [int(sn) for sn in run.serials]
         status = run.status("trimfile")
     except (OSError, KeyError) as e:
-        raise CopyError(f"cannot read {path} as a trimming run file: {e}")
+        raise CopyError(f"cannot read {path} as a trimming run file: {e}") from e
     source = Source(path.stem, path.parent)
     if status == "missing":
         raise NoTrimFiles(f"{path}: the trimfile step has not been run, there are no trimbit files to copy")
     if status == "stale":
-        source.notes.append(f"NOTE {path.name}: the trimbit files are from before an earlier step was run"
-                            " again; run the trimfile step to write them anew")
+        source.notes.append(
+            f"NOTE {path.name}: the trimbit files are from before an earlier step was run"
+            " again; run the trimfile step to write them anew"
+        )
     source.files = [(imod, sn, path.parent / f"{path.stem}.sn{sn:04d}") for imod, sn in enumerate(serials)]
     return source
 
@@ -98,10 +104,12 @@ def _folder_sources(folder):
     if not found:
         raise CopyError(f"no trimbit files (<name>.sn<serial>) in the folder {folder}")
     if len(found) > 1:
-        raise CopyError(f"the folder {folder} has the trimbit files of {len(found)} runs: "
-                        + ", ".join(f"{base} ({len(files)} files)" for base, files in found.items())
-                        + ". Give the run file (.h5) of the one to copy")
-    (base, files), = found.items()
+        raise CopyError(
+            f"the folder {folder} has the trimbit files of {len(found)} runs: "
+            + ", ".join(f"{base} ({len(files)} files)" for base, files in found.items())
+            + ". Give the run file (.h5) of the one to copy"
+        )
+    ((base, files),) = found.items()
     if (folder / f"{base}.h5").is_file():
         return [_run_source(folder / f"{base}.h5")]
     return [Source(base, folder, files)]
@@ -116,7 +124,7 @@ def _index_sources(folders, findex=None):
     one Source for each settings, gain mode and energy: of the run with the
     index ``findex``, or without one of the run with the highest index that
     has trimbit files. A run without trimbit files is left out with a note."""
-    found = {}                                          # (folder, base) -> [has run file, trimbit files]
+    found = {}  # (folder, base) -> [has run file, trimbit files]
     for folder in folders:
         for f in sorted(Path(folder).rglob("*")):
             m = TRIM_FILE.fullmatch(f.name)
@@ -145,7 +153,7 @@ def _index_sources(folders, findex=None):
                     return None
         return Source(base, folder, files)
 
-    groups = {}                                         # (settings, gain, energy) -> index -> (folder, base)
+    groups = {}  # (settings, gain, energy) -> index -> (folder, base)
     for folder, base in found:
         m = RUN_NAME.fullmatch(base)
         index = int(RUN_INDEX.fullmatch(base)["findex"])
@@ -157,9 +165,11 @@ def _index_sources(folders, findex=None):
             notes += [f"NOTE leaving out {base}: the trimfile step has not been run" for base, s in taken if s is None]
             taken = [(base, s) for base, s in taken if s is not None]
             if len(taken) > 1:
-                raise CopyError(f"the index {index} has several runs at one energy: "
-                                + ", ".join(base for base, _ in taken)
-                                + ". Copy these with the run file (.h5) of the one to take")
+                raise CopyError(
+                    f"the index {index} has several runs at one energy: "
+                    + ", ".join(base for base, _ in taken)
+                    + ". Copy these with the run file (.h5) of the one to take"
+                )
             if taken:
                 sources.append(taken[0][1])
                 break
@@ -173,11 +183,11 @@ def _load_config(path):
     try:
         return trimconfig.load_config(path)
     except FileNotFoundError:
-        raise CopyError(f"no configuration file {path}")
+        raise CopyError(f"no configuration file {path}") from None
     except (OSError, UnicodeDecodeError) as e:
-        raise CopyError(f"cannot read the configuration file {path}: {getattr(e, 'strerror', None) or e}")
+        raise CopyError(f"cannot read the configuration file {path}: {getattr(e, 'strerror', None) or e}") from e
     except trimconfig.ConfigError as e:
-        raise CopyError(str(e))
+        raise CopyError(str(e)) from e
 
 
 def find_sources(path, findex=None, latest=False):
@@ -209,8 +219,10 @@ def find_sources(path, findex=None, latest=False):
         return _index_sources([f for f in folders if f.is_dir()] or folders, findex)
     if not path.exists():
         raise CopyError(f"no folder or file {path}")
-    raise CopyError(f"{path} is one run: with {'--latest' if latest else '--findex'} give the folder of the runs"
-                    " or the configuration file")
+    raise CopyError(
+        f"{path} is one run: with {'--latest' if latest else '--findex'} give the folder of the runs"
+        " or the configuration file"
+    )
 
 
 def plan_copy(sources, output, skip=()):
@@ -221,12 +233,15 @@ def plan_copy(sources, output, skip=()):
     for source in sources:
         notes += source.notes
         if skip and any(imod is None for imod, _, _ in source.files):
-            raise CopyError(f"modules can only be left out with the run file: {source.folder} has the trimbit"
-                            f" files of {source.base} but not {source.base}.h5, which numbers the modules")
+            raise CopyError(
+                f"modules can only be left out with the run file: {source.folder} has the trimbit"
+                f" files of {source.base} but not {source.base}.h5, which numbers the modules"
+            )
         unknown = sorted(skip - {imod for imod, _, _ in source.files})
         if unknown:
-            raise CopyError(f"cannot leave out module(s) {unknown}: {source.base} has modules 0 to"
-                            f" {len(source.files) - 1}")
+            raise CopyError(
+                f"cannot leave out module(s) {unknown}: {source.base} has modules 0 to {len(source.files) - 1}"
+            )
         folder = destination_folder(source.base, output)
         for imod, serial, file in source.files:
             if imod in skip:
@@ -257,8 +272,10 @@ def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=
     seen = {}
     for src, dst in pairs:
         if dst in seen:
-            raise CopyError(f"{seen[dst]} and {src} both go to {dst}: slsdet keeps one set of trimbit files"
-                            " for each settings and energy, whatever the gain mode. Copy one of them")
+            raise CopyError(
+                f"{seen[dst]} and {src} both go to {dst}: slsdet keeps one set of trimbit files"
+                " for each settings and energy, whatever the gain mode. Copy one of them"
+            )
         seen[dst] = src
 
     state = {}
@@ -273,8 +290,11 @@ def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=
             state[dst] = "replaced"
     differ = [str(dst) for dst in state if state[dst] == "replaced"]
     if differ and not force:
-        raise CopyError(f"{len(differ)} file(s) are there already with other contents: " + ", ".join(differ)
-                        + ". Nothing was copied; use --force to replace them")
+        raise CopyError(
+            f"{len(differ)} file(s) are there already with other contents: "
+            + ", ".join(differ)
+            + ". Nothing was copied; use --force to replace them"
+        )
 
     for note in notes:
         print(note)
@@ -287,9 +307,10 @@ def copy_trim_files(source, output, skip=(), force=False, dry_run=False, findex=
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
         except OSError as e:
-            raise CopyError(f"cannot write {dst}: {e.strerror or e}")
+            raise CopyError(f"cannot write {dst}: {e.strerror or e}") from e
     count = sum(1 for dst in state if state[dst] != "unchanged")
     same = len(pairs) - count
-    print(f"{'would copy' if dry_run else 'copied'} {count} trimbit file(s)"
-          + (f", {same} already there" if same else ""))
+    print(
+        f"{'would copy' if dry_run else 'copied'} {count} trimbit file(s)" + (f", {same} already there" if same else "")
+    )
     return pairs
