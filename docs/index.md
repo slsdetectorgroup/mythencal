@@ -27,6 +27,17 @@ With pip, from PyPI:
 pip install mythencal
 ```
 
+!!! warning "The detector software is not installed with mythencal"
+
+    Neither conda nor pip installs `slsdet`, the Python module of the
+    [slsDetectorPackage](https://github.com/slsdetectorgroup/slsDetectorPackage)
+    that talks to the detector. It is up to you to make it available in the
+    same Python environment, in a version that is compatible with the
+    software and firmware of your detector. mythencal works with `slsdet`
+    9.2 or later, below 11.
+
+    Analysing and plotting recorded runs works without it.
+
 ## Development installation
 
 For working on mythencal (or use non released versions) the easiest way is to 
@@ -36,10 +47,6 @@ From a checkout of the [repository](https://github.com/slsdetectorgroup/mythenca
 ```bash
 pip install -e .
 ```
-
-Talking to the detector needs a compatible `slsdet` (version 9.2 or later,
-below 11) in the same Python environment; it is not installed with the
-package. Analysing and plotting recorded runs works without it.
 
 ## Dependencies
 
@@ -56,8 +63,8 @@ mythencal needs Python 3.12 or later. pip and conda install these packages with 
 
 Not installed with the package:
 
-- `slsdet`, version 9.2 or later and below 11, to talk to the detector (see
-  above).
+- `slsdet`, version 9.2 or later and below 11, to talk to the detector (see the
+  warning under [Install](#install)).
 - `pytest` to run the tests: `pip install -e ".[test]"`.
 - `zensical` and `mkdocstrings-python` to build this documentation:
   `pip install -e ".[docs]"`.
