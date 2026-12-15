@@ -10,8 +10,9 @@ low thresholds the counts run into the noise, which moves with the channel.
     d = FakeMythen3(nmod=2)
     det, rx = wrap(d), d.receivers()
 
-Setting ``settings`` puts vth1-3 and vtrim back to their defaults, as loading
-settings on the real detector may: a step that relies on dacs set before it
+Setting ``settings`` sets vrpreamp and vrshaper, as on the real detector,
+and puts vth1-3 and vtrim back to their defaults, as loading settings on
+the real detector may: a step that relies on dacs set before it
 configured the detector fails here.
 """
 
@@ -63,6 +64,8 @@ def wrap(d):
 NCHAN = 1280
 NDAC = 16
 DAC_DEFAULT = 2800
+# vrpreamp, vrshaper that loading the settings sets, as the Mythen3 server does
+SETTINGS_DACS = {"STANDARD": (1100, 1280), "FAST": (300, 1500), "HIGHGAIN": (1300, 1100)}
 
 
 class _Dac:
@@ -131,6 +134,7 @@ class FakeMythen3:
         self.status = runStatus.IDLE
         self.rx_framescaught = [0] * nmod
         self._settings = detectorSettings.STANDARD
+        self.dacs.vrpreamp, self.dacs.vrshaper = SETTINGS_DACS["STANDARD"]
         self._gaincaps = 0
         self._trimbits = np.zeros((nmod, NCHAN, 3), dtype=np.int64)
         self._queue = [[] for _ in range(nmod)]
@@ -169,6 +173,8 @@ class FakeMythen3:
         self._settings = value
         for name in ("vth1", "vth2", "vth3", "vtrim"):
             setattr(self.dacs, name, DAC_DEFAULT)
+        one = value[0] if isinstance(value, list) else value  # the test of a list per module
+        self.dacs.vrpreamp, self.dacs.vrshaper = SETTINGS_DACS[one.name]
         self.log.append(("settings", value))
 
     @property

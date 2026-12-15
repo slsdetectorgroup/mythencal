@@ -29,7 +29,17 @@ from . import config as trimconfig
 from . import report
 from .analysis import analyze_step, continue_run, ordered, plot_step, trim_file_base, write_trim_files
 from .detector import COUNTER_DAC
-from .run import NCHAN, STEPS, TrimRun, scan_values, step_exptime, trimbit_scan, verify_scan
+from .run import (
+    NCHAN,
+    SETTINGS_DACS,
+    STEPS,
+    TrimRun,
+    scan_values,
+    settings_dacs,
+    step_exptime,
+    trimbit_scan,
+    verify_scan,
+)
 
 DAC_SETTLE = 0.05  # seconds between setting the dac and starting the detector
 
@@ -153,10 +163,17 @@ def new_run(det, name, minthr, maxthr, thrstep, nph, nsigma, chanmask, path=None
 
 def apply_config(det, cfg, step="threshold"):
     """Set up the detector as the run file says, with the exposure time of
-    ``step``. Every step starts with this and then sets its own trimbits,
-    vtrim and thresholds."""
+    ``step``, vrpreamp and vrshaper after the settings when the run has them.
+    Every step starts with this and then sets its own trimbits, vtrim and
+    thresholds."""
     det.configure(
-        step_exptime(cfg, step), cfg["highvoltage"], cfg["vicin"], cfg["gaincaps"], cfg["settings"], cfg["write_raw"]
+        step_exptime(cfg, step),
+        cfg["highvoltage"],
+        cfg["vicin"],
+        cfg["gaincaps"],
+        cfg["settings"],
+        cfg["write_raw"],
+        dacs=settings_dacs(cfg),
     )
 
 
@@ -345,6 +362,7 @@ def trim_config(det, rx, cfg, gain):
             det.gain_caps(gain["gain"]),
             trimconfig.SETTINGS_NAME[gain["settings"]],
             cfg["write_raw"],
+            dacs=settings_dacs(gain),
         )
         det.set_file(name, cfg["findex"], f"{folder}/")
         det.set_counters([0, 1, 2])
@@ -361,6 +379,7 @@ def trim_config(det, rx, cfg, gain):
             vtrim=vtrim,
             fit_trimbits=cfg["fit_trimbits"],
             mask_failed_fits=cfg["mask_failed_fits"],
+            **{key: gain.get(key) for key in SETTINGS_DACS},
             **trimconfig.scan_settings(cfg),
         )
         how, notes = "new", []

@@ -40,6 +40,8 @@
     gain = "defaultGain"
     settings = "standard"
     threshold_scan = [1400, 900, -5]      # start, stop, step
+    # vrpreamp = 1100        # these two dacs are set by the settings; given here, the
+    # vrshaper = 1280        # value is set in their place
 
 The scans may have different exposure times: the target counts of the
 threshold scan are scaled to the exposure of the scan they are compared
@@ -58,7 +60,7 @@ This module needs no detector.
 import tomllib
 from pathlib import Path
 
-from .run import DEFAULT_CONFIG, MAX_TRIMBIT_STEP, NCHAN, STEP_EXPTIME, STEPS
+from .run import DAC_MAX, DEFAULT_CONFIG, MAX_TRIMBIT_STEP, NCHAN, SETTINGS_DACS, STEP_EXPTIME, STEPS
 
 GAINS = ("defaultGain", "highestGain", "lowGain", "superHighGain", "lowestGain")
 SETTINGS_NAME = {"standard": "STANDARD", "fast": "FAST", "highgain": "HIGHGAIN"}  # of slsdet.detectorSettings
@@ -93,6 +95,7 @@ KEY_STEP = dict(
     {key: step for step, key in STEP_EXPTIME.items()}, vtrim_scan="vtrim", trimbit_step="trimbits", verify_step="verify"
 )
 GAIN_KEYS = ("gain", "settings", "threshold_scan")
+GAIN_DACS = SETTINGS_DACS  # optional keys of a [[gains]] block: dacs set in place of those of the settings
 OLD_SCAN_KEYS = ("minthr", "maxthr", "thrstep")  # the range of the threshold scan, before it was one key
 
 
@@ -252,8 +255,10 @@ def check_config(raw, source="configuration"):
     for g in gains:
         if isinstance(g, dict) and set(g) & set(OLD_SCAN_KEYS):
             raise ConfigError(f"{source}: {OLD_SCAN} (found {sorted(set(g) & set(OLD_SCAN_KEYS))})")
-        if not isinstance(g, dict) or sorted(g) != sorted(GAIN_KEYS):
-            raise ConfigError(f"a [[gains]] block has the keys {list(GAIN_KEYS)}, got {g!r}")
+        if not isinstance(g, dict) or sorted(set(g) - set(GAIN_DACS)) != sorted(GAIN_KEYS):
+            raise ConfigError(
+                f"a [[gains]] block has the keys {list(GAIN_KEYS)} and may have {list(GAIN_DACS)}, got {g!r}"
+            )
         if g["gain"] not in GAINS:
             raise ConfigError(f"unknown gain '{g['gain']}'; the gains are {list(GAINS)}")
         if g["settings"] not in SETTINGS:
@@ -262,6 +267,10 @@ def check_config(raw, source="configuration"):
             g["threshold_scan"] = _scan_range("threshold_scan", g["threshold_scan"])
         except ConfigError as e:
             raise ConfigError(f"{g['gain']}: {e}") from None
+        for key in GAIN_DACS:
+            v = g.get(key)
+            if key in g and (isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= DAC_MAX):
+                raise ConfigError(f"{g['gain']}: {key} must be a whole number from 0 to {DAC_MAX}, got {v!r}")
         if (g["gain"], g["settings"]) in seen:
             raise ConfigError(f"gain {g['gain']} with settings {g['settings']} is given twice")
         seen.add((g["gain"], g["settings"]))

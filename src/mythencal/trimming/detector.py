@@ -117,9 +117,11 @@ class Detector:
             bits |= int(getattr(self._sls.M3_GainCaps, name))
         return bits
 
-    def configure(self, exptime, highvoltage, vicin, gaincaps, settings, write_raw=False):
+    def configure(self, exptime, highvoltage, vicin, gaincaps, settings, write_raw=False, dacs=None):
         """``settings`` is the name of a slsdet.detectorSettings. Loading the
-        settings may reset the thresholds and vtrim: set those afterwards."""
+        settings may reset the thresholds and vtrim: set those afterwards.
+        It sets vrpreamp and vrshaper; ``dacs`` ({name: value}) are set
+        after it and so replace the values of the settings."""
         d = self.d
         d.rx_zmqstream = 1
         d.rx_zmqfreq = 1
@@ -128,6 +130,8 @@ class Detector:
         d.highvoltage = highvoltage
         d.dacs.vicin = vicin
         self.set_gain(gaincaps, settings)
+        for name, value in (dacs or {}).items():
+            self.set_dac(name, value)
 
     def set_gain(self, gaincaps, settings):
         self.d.setGainCaps(int(gaincaps))

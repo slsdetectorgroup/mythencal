@@ -113,6 +113,8 @@ def test_the_example_configuration_is_valid():
         (("plot = false", "plot = 1"), "true or false"),
         (("-5]", "-5]\nminthr = 1400"), "now one key of each"),
         (("-5]", "-5]\nspeed = 3"), "has the keys"),
+        (("-5]", "-5]\nvrpreamp = 1100.5"), "defaultGain: vrpreamp must be a whole number from 0 to 4095"),
+        (("-5]", "-5]\nvrshaper = 5000"), "vrshaper must be a whole number"),
         (("-5]", "-5]\n[chanmask]\n0 = [[5, 2000]]"), "outside"),
         (("-5]", "-5]\n[chanmask]\nfirst = [1]"), "not a module number"),
         (
@@ -149,7 +151,7 @@ def test_every_key_is_in_the_documentation():
     from pathlib import Path
 
     text = (Path(__file__).parent.parent / "docs" / "configuration.md").read_text()
-    keys = [*trimconfig.REQUIRED, *trimconfig.DEFAULTS, *trimconfig.GAIN_KEYS]
+    keys = [*trimconfig.REQUIRED, *trimconfig.DEFAULTS, *trimconfig.GAIN_KEYS, *trimconfig.GAIN_DACS]
     sections = re.findall(r"^#+ `\[*(\w+)\]*`$", text, flags=re.M)
     assert sorted(sections) == sorted(keys)
     for key in trimconfig.REQUIRED:
@@ -294,6 +296,40 @@ def test_two_gain_modes(tmp_path, det):
     assert runs[0].config["gaincaps"] != runs[1].config["gaincaps"]
     assert [r.config["settings"] for r in runs] == ["STANDARD", "HIGHGAIN"]
     assert runs[1].config["name"] == "highgain_highestGain_8000eV"
+
+
+def test_dacs_of_the_settings_in_a_gains_block(tmp_path, det, capsys):
+    """vrpreamp and vrshaper of a [[gains]] block are set after the settings, which set them too,
+    in every step; a block without them has those of the settings."""
+    tail = (
+        'vrpreamp = 1234\n\n[[gains]]\ngain = "highestGain"\nsettings = "highgain"\nthreshold_scan = [1400, 900, -5]\n'
+    )
+    f = write(tmp_path, tail=tail)
+    assert trimconfig.load_config(f)["gains"][0]["vrpreamp"] == 1234
+    runs = cli.trim(str(f))
+    assert "high voltage 200 V, vrpreamp 1234\n" in capsys.readouterr().out
+    cfg = runs[0].config
+    assert (cfg["vrpreamp"], cfg["vrshaper"]) == (1234, None)
+    assert (runs[1].config["vrpreamp"], runs[1].config["vrshaper"]) == (None, None)
+    for run, expected in zip(runs, [(1234, 1280), (1300, 1100)], strict=True):
+        for dacs in (run.dacs, run.read("trimfile", "dacs")):  # at the start of the run, and in the trimbit files
+            got = tuple(int(dacs[trimfile.dac_index(name), 0]) for name in ("vrpreamp", "vrshaper"))
+            assert got == expected
+    # the detector is left with the standard settings
+    assert (det[0].dacs.vrpreamp[0], det[0].dacs.vrshaper[0]) == (1100, 1280)
+
+    # a later step sets it again, and the value cannot change under the run
+    quiet(cli.trim, str(write(tmp_path, steps=["verify"], tail=tail)))
+    f = write(tmp_path, steps=["verify"], tail=tail.replace("1234", "1200"))
+    with pytest.raises(SystemExit, match="vrpreamp is 1200 in the configuration, the run was taken with 1234"):
+        cli.trim(str(f))
+    f = write(tmp_path, steps=["verify"], tail=tail.replace("vrpreamp = 1234\n", "vrshaper = 1000\n"))
+    with pytest.raises(
+        SystemExit,
+        match="vrpreamp is not given in the configuration, the run was taken with 1234;"
+        " vrshaper is 1000 in the configuration, the run was taken with the value of the settings",
+    ):
+        cli.trim(str(f))
 
 
 def test_wrong_arguments(tmp_path):

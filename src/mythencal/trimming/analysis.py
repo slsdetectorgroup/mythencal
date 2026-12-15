@@ -21,7 +21,7 @@ import numpy as np
 from .. import fit_scurve as fsc
 from . import config as trimconfig
 from . import report
-from .run import SCAN_STEPS, STEPS, StepError, TrimRun, missing_run_file
+from .run import SCAN_STEPS, SETTINGS_DACS, STEPS, StepError, TrimRun, missing_run_file
 from .trimfile import dac_index, write_trimbits
 
 
@@ -644,9 +644,12 @@ def continue_run(cfg, gain, notes=None):
         vicin=cfg["vicin"],
         settings=trimconfig.SETTINGS_NAME[gain["settings"]],
         threshold_scan=gain["threshold_scan"],
+        **{key: gain.get(key) for key in SETTINGS_DACS},
     )
+    # a dac of SETTINGS_DACS that is None was left as the settings set it
     differ = [
-        f"{key} is {value} in the configuration, the run was taken with {old[key]}"
+        f"{key} is {'not given' if value is None else value} in the configuration, the run was taken with"
+        f" {'the value of the settings' if old[key] is None else old[key]}"
         for key, value in recorded.items()
         if old[key] != value
     ]

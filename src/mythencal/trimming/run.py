@@ -3,7 +3,8 @@
 The trimming is done in five steps, each with a group of its own in the file:
 
     /config      attributes: name, findex, counter, gaincaps, settings, exptime,
-                 highvoltage, vicin, dr, scan ranges, nsigma, nph, ...; created,
+                 highvoltage, vicin, dr, scan ranges, nsigma, nph, ...; vrpreamp
+                 and vrshaper when they are not those of the settings; created,
                  version (of this package); source, source_file (the configuration file)
         serials  [nmod]          module serial numbers
         chanmask [nmod, 1280]    True for channels left out of the analysis by the configuration
@@ -66,7 +67,8 @@ SCAN_DATASETS = ("values", "data", "valid")
 # unless exptime_<step> is given. The verify scan has the range of the
 # threshold scan, moved by verify_offset, in steps of verify_step (None: the
 # step of the threshold scan). The trimbit scan covers 0 to 63 in steps of
-# trimbit_step, see trimbit_scan.
+# trimbit_step, see trimbit_scan. vrpreamp and vrshaper are None for the values
+# that loading the settings puts on the detector.
 DEFAULT_CONFIG = dict(
     name="",
     findex=0,
@@ -76,6 +78,8 @@ DEFAULT_CONFIG = dict(
     exptime=0.1,
     highvoltage=200,
     vicin=1500,
+    vrpreamp=None,
+    vrshaper=None,
     dr=32,
     exptime_vtrim=None,
     exptime_trimbits=None,
@@ -103,7 +107,16 @@ STEP_EXPTIME = {"vtrim": "exptime_vtrim", "trimbits": "exptime_trimbits", "verif
 # keys that are not stored when they are None: the value then follows another key
 FOLLOWING = (*STEP_EXPTIME.values(), "verify_step")
 # keys with one entry per module, None for a module that is left to the analysis
+# dacs that loading the settings sets, and that are set after it when they are not None
+SETTINGS_DACS = ("vrpreamp", "vrshaper")
+DAC_MAX = 4095
 PER_MODULE = {"nph": "None for the automatic noise cut", "vtrim": "None for the vtrim of the scan"}
+
+
+def settings_dacs(cfg):
+    """The dacs of ``cfg`` (a configuration, or a [[gains]] block) that are
+    set after the settings are loaded, as {name: value}."""
+    return {key: int(cfg[key]) for key in SETTINGS_DACS if cfg.get(key) is not None}
 
 
 def step_exptime(cfg, step):
@@ -283,6 +296,8 @@ class TrimRun:
         for key in STEP_EXPTIME.values():
             cfg.setdefault(key, cfg["exptime"])
         cfg.setdefault("verify_step", abs(cfg["threshold_scan"][2]))
+        for key in SETTINGS_DACS:  # not stored: left to the settings
+            cfg.setdefault(key, None)
         return cfg
 
     def set_config(self, **changes):
@@ -297,6 +312,13 @@ class TrimRun:
                 if key in FOLLOWING and value is None:
                     f["config"].attrs.pop(key, None)
                     continue
+                if key in SETTINGS_DACS:
+                    if value is None:
+                        f["config"].attrs.pop(key, None)
+                        continue
+                    if int(value) != value or not 0 <= value <= DAC_MAX:
+                        raise ValueError(f"{key} must be a whole number from 0 to {DAC_MAX}, got {value}")
+                    value = int(value)
                 if key in FOLLOWING and not value > 0:
                     raise ValueError(f"{key} must be above 0, got {value}")
                 if key in PER_MODULE:

@@ -48,7 +48,7 @@ Tables:
 | Table | Keys | What it sets |
 |---|---|---|
 | [`[chanmask]`](#chanmask) | one per module number | Channels left out of the analysis |
-| [`[[gains]]`](#gains) | [`gain`](#gain), [`settings`](#settings), [`threshold_scan`](#threshold_scan) | One block per gain mode to trim; at least one is required |
+| [`[[gains]]`](#gains) | [`gain`](#gain), [`settings`](#settings), [`threshold_scan`](#threshold_scan); optional [`vrpreamp`](#vrpreamp), [`vrshaper`](#vrshaper) | One block per gain mode to trim; at least one is required |
 
 !!! note "Order in the file"
 
@@ -323,8 +323,9 @@ last channel not included. Modules that are not listed have none.
 
 ## `[[gains]]`
 
-One block per gain mode to trim. Each block has all three keys, and a
-combination of gain and settings can only be given once.
+One block per gain mode to trim. Each block has the keys `gain`, `settings`
+and `threshold_scan`, and may have `vrpreamp` and `vrshaper`. A combination
+of gain and settings can only be given once.
 
 ```toml
 [[gains]]
@@ -354,6 +355,33 @@ by 100 DAC, of the verify scan. The scan should reach from the baseline
 above the S-curve edge down to where the counts run into the noise, so that
 the automatic noise cut can find both.
 
+### `vrpreamp`
+
+Optional. Loading the settings sets the DACs `vrpreamp` and `vrshaper` on
+the detector (with the
+defaults of the detector server: 1100 and 1280 for `"standard"`, 300 and
+1500 for `"fast"`, 1300 and 1100 for `"highgain"`). A value given here, a
+whole number from 0 to 4095, is set after the settings at the start of every
+step and so replaces the one of the settings; a DAC that is left out keeps
+it.
+
+```toml
+[[gains]]
+gain = "defaultGain"
+settings = "standard"
+threshold_scan = [1400, 900, -5]
+vrpreamp = 1200
+```
+
+The trimbit files are written with the DACs of the detector, so they hold
+the values given here. The name of the run and the folder that
+`mythencal copytrim` copies the files to do not: they are made of the
+settings, gain and energy only.
+
+### `vrshaper`
+
+Optional. As [`vrpreamp`](#vrpreamp), for the `vrshaper` DAC.
+
 ## Files
 
 Each gain mode has a run file of its own. Its name is made of the
@@ -370,8 +398,8 @@ The trimbit files are written next to it, one per module, with the ending
 
 What the scans were recorded with cannot change under a run file:
 
-- `exptime`, `highvoltage`, `vicin`, `settings` and `threshold_scan` need a
-  new run, with `"threshold"` among the steps.
+- `exptime`, `highvoltage`, `vicin`, `settings`, `vrpreamp`, `vrshaper` and
+  `threshold_scan` need a new run, with `"threshold"` among the steps.
 - `exptime_vtrim`, `exptime_trimbits`, `exptime_verify`, `vtrim_scan`,
   `trimbit_step` and `verify_step` can change when the step they belong to
   is run again.

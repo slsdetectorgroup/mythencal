@@ -83,6 +83,10 @@ steps = [
 gain = "defaultGain"
 settings = "standard"
 threshold_scan = [1400, 900, -5]      # start, stop, step
+# Loading the settings sets the dacs vrpreamp and vrshaper. Given here, a
+# value is set after the settings, in their place.
+# vrpreamp = 1100
+# vrshaper = 1280
 
 # [[gains]]
 # gain = "highestGain"

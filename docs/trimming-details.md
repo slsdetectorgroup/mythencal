@@ -47,8 +47,9 @@ step:
 4. Read the frame of every module from the ZMQ stream of the receiver.
 
 Each step starts by setting up the detector from the run file (exposure
-time, high voltage, `vicin`, gain and settings), so a step does not depend
-on what ran before it.
+time, high voltage, `vicin`, gain and settings, then
+[`vrpreamp` and `vrshaper`](configuration.md#vrpreamp) if they are
+given), so a step does not depend on what ran before it.
 
 Only the first counter is used for the scans: counter 0 is enabled, its
 threshold `vth1` is the one that is scanned or set, and the thresholds of
@@ -427,7 +428,7 @@ run file. What a change needs:
 
 | Change | Run again |
 |---|---|
-| `exptime`, `highvoltage`, `vicin`, `settings`, `threshold_scan` | everything, as a new run |
+| `exptime`, `highvoltage`, `vicin`, `settings`, `vrpreamp`, `vrshaper`, `threshold_scan` | everything, as a new run |
 | `nsigma`, `nph`, `[chanmask]`, `mask_failed_fits` | `threshold` with `analyze_only`, then the later steps with the detector if the target threshold changed |
 | `vtrim_scan`, `exptime_vtrim` | `vtrim` and the later steps |
 | `nsigma_vtrim`, `vtrim` | `vtrim` (with `analyze_only` if only `nsigma_vtrim` changed), then the later steps with the detector |

@@ -21,7 +21,7 @@ from rich.theme import Theme
 
 from .. import fit_scurve as fsc
 from . import plot
-from .run import STEPS, exposure_text
+from .run import STEPS, exposure_text, settings_dacs
 from .trimfile import dac_index
 
 MIN_TARGET_COUNTS = 1000  # recommended minimum of the target counts
@@ -175,7 +175,8 @@ def opening(run, steps, how, notes=()):
         _labelled(
             "detector",
             f"{run.nmod} module{'s' if run.nmod != 1 else ''}, counter {cfg['counter']},"
-            f" exposure {exposure_text(cfg)}, high voltage {cfg['highvoltage']} V",
+            f" exposure {exposure_text(cfg)}, high voltage {cfg['highvoltage']} V"
+            + "".join(f", {name} {value}" for name, value in settings_dacs(cfg).items()),
             8,
         ),
         _labelled("steps", ", ".join(steps), 8),
