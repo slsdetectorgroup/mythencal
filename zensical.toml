@@ -15,6 +15,7 @@ nav = [
   { "Trimming a detector" = "trimming.md" },
   { "Trimming in detail" = "trimming-details.md" },
   { "Configuration file" = "configuration.md" },
+  { "Trimbit files" = "trimbit-files.md" },
   { "API reference" = [
     "reference/index.md",
     { "Trimming" = [

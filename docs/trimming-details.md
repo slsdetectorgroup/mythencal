@@ -354,12 +354,13 @@ files into the detector.
 
 The thresholds of all three counters are set to the target threshold of the
 module and `vtrim` to the value of step 2. The DACs are then read back from
-the detector and written with the trimbits. A file holds, as 32 bit
-integers, the gain capacitor bits, the 16 DACs and 3 x 1280 trimbits: the
+the detector and written with the gain capacitor bits and the trimbits; the
 trimbit of a channel is repeated for its three counters.
 
 The files are written next to the run file, with the ending `.sn<serial>`
-in place of `.h5`, and what went into them is recorded in the run file.
+in place of `.h5`, and what went into them is recorded in the run file. The
+layout of a file and the names of the files are described in
+[Trimbit files](trimbit-files.md).
 
 Without a detector (`analyze_only`) the files are written from the DACs that
 were stored when the run was created, with `vth1`, `vth2`, `vth3` and

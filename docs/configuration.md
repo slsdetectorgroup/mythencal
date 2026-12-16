@@ -392,7 +392,7 @@ configuration:
 ```
 
 The trimbit files are written next to it, one per module, with the ending
-`.sn<serial>` in place of `.h5`.
+`.sn<serial>` in place of `.h5`; see [Trimbit files](trimbit-files.md).
 
 ## Changing a run
 

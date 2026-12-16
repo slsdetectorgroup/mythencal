@@ -90,5 +90,7 @@ mythencal copytrim FROM TO -l    the same for the run with the highest index at 
 - [Trimming in detail](trimming-details.md): how each step takes its scan,
   computes its result and can be tuned.
 - [Configuration file](configuration.md): every key of the TOML file.
+- [Trimbit files](trimbit-files.md): the layout of a trimbit file and how
+  the files are named.
 - [API reference](reference/index.md): the modules, generated from their
   docstrings.
