@@ -12,7 +12,7 @@ when the result is not good. For a first trimming,
 Every step has two halves. The detector half records a scan into the run
 file ([`trimming.acquire`](reference/trimming/acquire.md)). The analysis
 half turns the recorded scan into results and writes them back
-([`trimming.analysis`](reference/trimming/analysis.md)); it needs no
+([`trimming.analysis`](reference/trimming/analysis.md)). The analysis needs no
 detector and no `slsdet`.
 
 This is why a step can be analysed again later, on another machine and with
@@ -55,6 +55,7 @@ Only the first counter is used for the scans: counter 0 is enabled, its
 threshold `vth1` is the one that is scanned or set, and the thresholds of
 the other two counters are parked at 2800. The trimbit files get the same
 trimbit and the same threshold for all three counters.
+<!-- TODO: add reason for using only first counter -->
 
 A frame that does not arrive is stored as zeros and marked in the `valid`
 dataset of the scan. The analysis prints a warning that names the module and
@@ -96,7 +97,7 @@ warning.
 ## Step 1: `threshold`
 
 The step finds the target threshold of every module and the target counts of
-every channel.
+every channel. Target threshold and target counts are explained below.
 
 ### The scan
 
@@ -136,10 +137,11 @@ are two ways to cut them.
 **Automatic**, the default. The cut comes from the data:
 
 1. The median over all channels of the module gives one curve. On it the
-   S-curve edge is found as a peak of the slope. A step in front of the edge
+   S-curve edge is found where the curve is steepest. A step in front of the edge
    (another line of the spectrum) and the noise peak behind it are told
-   apart from the edge: into the noise the counts grow by more than a factor
-   4 within 30 DAC, up an edge they do not.
+   apart from the S-curve edge by their counts growing by more than a factor
+   4 within 30 DAC. This does not happen when climbing an S-curve edge.
+   <!-- TODO: for the noise it's clear but how is "A step in front of the edge"  told apart from the S-curve ?? -->
 2. A plateau window of 30 DAC is placed 3.5 edge widths below the edge.
 3. Every channel is followed from that window towards the noise. A straight
    line through its plateau points is extended point by point, and the range
@@ -149,6 +151,7 @@ are two ways to cut them.
    over which the noise doubles, or 30 DAC when the scan shows too little of
    the noise to measure it.
 
+<!--the "Auttomatic" secion confuses me in general, what is the amplitude here ? 'A' from the fit ? -->
 The amplitude may lie between 0.1 and 4 times the plateau estimated from the
 window, which leaves room for the strips at the module edges that count
 about twice as much as the others.
@@ -161,17 +164,27 @@ the plateau or the whole channel is lost.
 
 ### The results
 
-The **target threshold** of a module is taken from the fitted thresholds of
-its channels, without the masked ones:
+
+The **target threshold** is the `vth1` setting at which all channels of a module
+will have the same threshold once the module is trimmed. It is computed from the
+fitted thresholds (median of inflection points) and their rms of the module's channels,
+without the masked ones:
 
 ```text
 target threshold = median + nsigma * rms
 ```
+<!--question: is the trimming then also valid for other thresholds than the target threshold? 
+    If 'no'  -> this should be commented here, how much deviation from target th is ok ..
+    if 'yes' -> should also be commented here, why is it valid ?
+-->
+
+with nsigma from the configuration (default 3).
 
 It is not put above the highest fitted channel, nor above 2500. The trimbits
 move the threshold of a channel in one direction only, so the target lies at
 the end of the distribution that nearly every channel can be moved to.
 
+<!--does "half the plateau + baseline" not contradict the sentence above (also before my edit) "On it the S-curve edge is found as a peak of the slope" ? -->
 The **target counts** of a channel are the value of its fitted curve at its
 own inflection point: half the plateau plus the baseline. When the trimming
 has moved the inflection point of the channel to the target threshold, the
@@ -197,7 +210,7 @@ channel get the median of the others.
   cut found (edge, plateau window, noise onset, margin). When the cut is
   wrong for a module, give that module an `nph`.
 - A warning is printed when the median target counts of a module are below
-  1000. The counts set the statistical error of everything that follows; a
+  1000\. The counts set the statistical error of everything that follows; a
   longer `exptime` is the remedy.
 - A larger `nsigma` puts the target further up, so that more channels can
   reach it, at the price of trimbits that have further to go.
