@@ -213,7 +213,8 @@ channel get the median of the others.
   1000\. The counts set the statistical error of everything that follows; a
   longer `exptime` is the remedy.
 - A larger `nsigma` puts the target further up, so that more channels can
-  reach it, at the price of trimbits that have further to go.
+  reach it. The price is that trimbits have further to go and might require a 
+  larger `vtrim` which increases the spread left after trimming.
 
 A change to the target threshold makes the vtrim and trimbit scans unusable,
 since they were taken at the old one: run the later steps again with the
@@ -227,8 +228,8 @@ brings nearly every channel to its target.
 
 ### The scan
 
-Trimbits 63 for all channels, `vth1` at the target threshold of each module,
-and the `vtrim` DAC stepped over
+Trimbits are set to 63 for all channels, `vth1` is at the target threshold of each module.
+The `vtrim` DAC is stepped over
 [`vtrim_scan`](configuration.md#vtrim_scan) with the exposure time
 [`exptime_vtrim`](configuration.md#exptime_vtrim).
 
@@ -240,13 +241,18 @@ counts exceed its target counts. A channel that never gets there in the scan
 is left out of what follows, as is a channel that gets there at the last
 point only.
 
+For every channel this gives the weakest `vtrim` at which trimbit 63 brings
+it to its target. The module gets
+
 ```text
 vtrim = median - nsigma_vtrim * rms
 ```
 
-over those channels, but not below the lowest of them. Going below the
-median makes the trimbits stronger than the median channel needs, so that
-the channels in the tail reach their target too.
+of those values, but not below the lowest of them. A lower `vtrim` makes 
+the trimbits stronger. At the median, trimbit 63 is enough for only half
+the channels. Going `nsigma_vtrim` rms below the median makes the trimbits 
+strong enough for the channels in the tail as well. Going below the lowest
+channel would make them stronger than any channel needs.
 
 When there is no channel to go by, the `vtrim` is 800 and a warning says so.
 
