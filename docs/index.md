@@ -72,12 +72,12 @@ Not installed with the package:
 ## The command
 
 ```text
-mythencal trim CONFIG.toml       trim the detector as the file says
-mythencal trim CONFIG.toml -a    no detector: compute the results again from the recorded scans
 mythencal trim --example         print an example configuration file
+mythencal trim CONFIG.toml       trim the detector using the configuration file CONFIG.toml
+mythencal trim CONFIG.toml -a    no detector: compute the results again from the recorded scans
 mythencal plot RUN.h5            figures that summarise a trimming run file
-mythencal plot RUN.h5 --vtrim    instead, how the vtrim of each module was chosen
-mythencal plot CONFIG.toml       the same for the run file(s) of a configuration file
+mythencal plot RUN.h5 --vtrim    figures that show how the vtrim of each module was chosen
+mythencal plot CONFIG.toml       figures for the run file(s) created by a configuration file
 mythencal copytrim FROM TO       copy the trimbit files to a settings folder
 mythencal copytrim FROM TO -i 10 the same for every energy trimmed with the index 10
 mythencal copytrim FROM TO -l    the same for the run with the highest index at every energy

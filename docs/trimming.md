@@ -1,9 +1,11 @@
 # Trimming a detector
 
 Every channel of a Mythen3 module has a slightly different threshold for the
-same threshold setting. Trimming finds, for each module, a common target threshold
-and a `vtrim`, and for each channel the trimbit (0 to 63) that moves its
-threshold onto the target.
+same threshold setting. Trimming finds a trimbit (0 to 63) and a setting for 
+the correction strength `vtrim` that moves all channels to a common target threshold.
+
+
+`vtrim` and the target threshold are found per module. Trimbit settings are found per channel.
 
 ## Quick start
 
@@ -22,13 +24,18 @@ mythencal plot trim.toml
 mythencal copytrim trim.toml /path/to/settingspath
 ```
 
-After trimming at several energies with the same `findex`, copy the trimbit
-files of all of them at once with the index of the run. The source is then
-the folder of the runs (`fpath` or a folder in it) or the configuration file:
+Runs are named `<settings>_<gain>_<energy>eV_<findex>` (using the settings in trim.toml). 
+If you trim at several energies with the same `findex`,
+copy the trimbit files of all energies at once using the index of the run:
 
 ```bash
 mythencal copytrim /path/to/fpath /path/to/settingspath --findex 10
 ```
+
+The source (`/path/to/fpath`) in the command above can be replaced 
+with `/path/to/trim.toml` to search for trimbit files in the `fpath`
+and for the [[gains]] blocks defined in the trim.toml file.
+
 
 With `--latest` in place of the index, the run with the highest index is
 taken at each energy. A run whose trimfile step was not run has no trimbit
@@ -51,9 +58,12 @@ A trimming is five steps. The first three and the last each record one scan.
 | `verify` | threshold scan with the trimbits loaded | threshold of every channel after trimming |
 
 The scans and results of a gain mode go into one HDF5 **run file**. A step
-can be run again on an existing run file by leaving the earlier steps out of
-`steps`, and every step can be analysed again later without the detector
-(`analyze_only = true` in the file, or `mythencal trim trim.toml -a`). The layout of the file is described in
+can be run again on an existing run file by leaving the earlier steps out of the
+`steps` setting in trim.toml, and every step can be analysed again later without the detector
+(`analyze_only = true` in trim.toml, or `mythencal trim trim.toml -a`). 
+
+
+The layout of the HDF5 run file is described in 
 [`trimming.run`](reference/trimming/run.md).
 
 ## The configuration file
@@ -68,12 +78,12 @@ Every key is described in the [configuration file](configuration.md) reference.
 
 ## Where the measuring time goes
 
-The scans can have different exposure times; the target counts are scaled to
-the exposure of each scan.
+The steps (`threshold`, `vtrim`, `trimbits`, `verify`) can have different exposure times:
+the target counts of the threshold step are scaled to the exposure time of the others.
 
 - The **threshold scan** sets the target of every channel, so it is the one
-  that needs the counts. Its accuracy depends on the exposure summed over the
-  scan, not on the number of steps: fewer steps with a longer exposure save
+  that needs more counts for accuracy. Its accuracy depends on the exposure summed over the
+  scan, not on the number of scan steps: fewer steps with a longer exposure save
   the overhead of the steps.
 - The **trimbit scan** gets by with about a tenth of that exposure per step.
 - The **vtrim scan** needs little: it gives one number per module. With a

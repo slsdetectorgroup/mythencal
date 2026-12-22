@@ -70,7 +70,7 @@ Exposure time in seconds of every step of the threshold scan, and of the
 other scans unless they have their own. Must be above 0.
 
 The threshold scan sets the target of every channel, so it is the scan that
-needs the counts; see
+needs the most counts for an accurate trimming; see
 [where the measuring time goes](trimming.md#where-the-measuring-time-goes).
 
 ### `exptime_vtrim`
@@ -312,14 +312,19 @@ step is analysed again.
 ## `[chanmask]`
 
 Channels left out of the analysis. One key per module, the module number,
-with a list of channels: single channels, or `[first, last)` ranges with the
+with a list of channels: single channels, or ranges `[first, last]` with the
 last channel not included. Modules that are not listed have none.
+
+Example:
 
 ```toml
 [chanmask]
 0 = [[512, 578], 700, [1152, 1280]]
 2 = [[256, 384]]
 ```
+
+(Channels 512-577,700 and 1152-1279 of module 0 and channels 256-383 of module 2
+are left out in the analysis.)
 
 ## `[[gains]]`
 
